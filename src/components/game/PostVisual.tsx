@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { RuleId } from "@/game/types";
 import { GameIcon } from "./GameIcons";
 
@@ -36,18 +37,46 @@ const RULE_ICONS: Record<RuleId, string> = {
   copyright: "Copyright",
 };
 
-export function PostVisual({ ruleId, hue, sponsor }: { ruleId: RuleId; hue: number; sponsor: boolean }) {
+const LABEL_VARIANTS: Record<RuleId, [string, string, string]> = {
+  scam: ["СХЕМА · 1000%", "ЛЁГКИЕ ДЕНЬГИ?", "СРОЧНЫЙ БОНУС"],
+  clean: ["ПУШИСТЫЙ КОНТЕНТ", "УЮТНАЯ ЛЕНТА", "ДОБРЫЙ ПОСТ"],
+  crisis: ["КРИЗИСНЫЙ СИГНАЛ", "ТРЕВОЖНЫЙ СИГНАЛ", "КРАСНАЯ ЗОНА"],
+  danger: ["НЕ ПОВТОРЯТЬ", "ЭКСТРИМ-КЛИП", "ОПАСНЫЙ ТРЮК"],
+  context: ["КОНТЕКСТ · КАДР", "ИЗ АРХИВА", "РЕПОРТАЖ · КАДР"],
+  privacy: ["ЧУЖИЕ ДАННЫЕ", "ЛИЧНОЕ · ЗАКРЫТО", "ПУБЛИКАЦИЯ ДОКОВ"],
+  legal: ["ОФИЦИАЛЬНО · ПЕЧАТЬ", "ВХОДЯЩИЙ ЗАПРОС", "ДОКУМЕНТ · №404"],
+  satire: ["ПАРОДИЯ 100%", "ЮМОР · БЕЗ ПАНИКИ", "САТИРА БРЕНДА"],
+  health: ["ПРОВЕРКА МИФОВ", "МЕД-ЛЕНТА", "ФАКТ ИЛИ МИФ?"],
+  copyright: ["АВТОРСКОЕ ПРАВО", "КОПИРАЙТ · СИГНАЛ", "ЦИТАТА ИЛИ ПИРАТ?"],
+};
+
+export function PostVisual({
+  ruleId,
+  hue,
+  sponsor,
+  variant = 0,
+}: {
+  ruleId: RuleId;
+  hue: number;
+  sponsor: boolean;
+  variant?: number;
+}) {
   const p = PALETTES[ruleId];
+  const uid = useId().replace(/:/g, "");
+  const v = Math.abs(variant) % 3;
+  const label = LABEL_VARIANTS[ruleId][v];
+  const shiftX = (v - 1) * 18;
   return (
     <div className={`post-visual post-visual-${ruleId}`} style={{ background: p.bg }}>
       <svg viewBox="0 0 640 180" className="post-visual-svg" aria-hidden="true">
         <defs>
-          <pattern id={`grid-${ruleId}`} width="24" height="24" patternUnits="userSpaceOnUse">
+          <pattern id={`grid-${uid}`} width="24" height="24" patternUnits="userSpaceOnUse">
             <path d="M24 0H0V24" fill="none" stroke={p.grid} strokeWidth="2" />
           </pattern>
         </defs>
-        <rect width="640" height="180" fill={`url(#grid-${ruleId})`} />
-        <circle cx={70 + (hue % 480)} cy="36" r="64" fill={p.main} opacity="0.08" />
+        <rect width="640" height="180" fill={`url(#grid-${uid})`} />
+        <circle cx={70 + ((hue + v * 110) % 480)} cy={36 + v * 6} r={64 + v * 8} fill={p.main} opacity="0.09" />
+        <g transform={`translate(${shiftX} 0)`}>
 
         {ruleId === "scam" && (
           <g>
@@ -192,9 +221,10 @@ export function PostVisual({ ruleId, hue, sponsor }: { ruleId: RuleId; hue: numb
           </g>
         )}
 
-        <rect x="226" y="12" width="188" height="32" rx="16" fill="#101923" opacity="0.72" />
-        <text x="320" y="33" textAnchor="middle" fill={p.ink} fontSize="14" fontWeight="800" letterSpacing="1.2">
-          {p.label}
+        </g>
+        <rect x="214" y="12" width="212" height="32" rx="16" fill="#101923" opacity="0.72" />
+        <text x="320" y="33" textAnchor="middle" fill={p.ink} fontSize="13.5" fontWeight="800" letterSpacing="1">
+          {label}
         </text>
       </svg>
       <div className="post-visual-icon" style={{ color: p.main }}>

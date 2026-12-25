@@ -4,7 +4,9 @@ import { GameLoop } from "./engine";
 import { TrustGameModel } from "./model";
 import { OfficeScene } from "./scene";
 import { storage } from "./storage";
-import type { Decision, GameEffect, GameSnapshot, Phase, Telemetry, UpgradeId } from "./types";
+import type { Decision, GameEffect, GameMode, GameSnapshot, PactId, Phase, Telemetry, UpgradeId } from "./types";
+
+let lastSelection: { mode: GameMode; pact: PactId } = { mode: "career", pact: "none" };
 
 declare global {
   interface Window {
@@ -14,7 +16,7 @@ declare global {
     __tsDebug?: {
       snapshot: () => GameSnapshot;
       telemetry: () => Telemetry;
-      start: (seed?: number) => void;
+      start: (seed?: number, mode?: GameMode, pact?: PactId) => void;
       advance: (seconds: number) => void;
       decide: (action: Decision) => void;
       solveCurrent: (correct?: boolean) => void;
@@ -51,9 +53,14 @@ function requireModel(): TrustGameModel | null {
 }
 
 export const gameActions = {
-  start(nickname?: string, seed?: number): void {
+  start(nickname?: string, seed?: number, mode?: GameMode, pact?: PactId): void {
     if (nickname !== undefined) storage.set("nickname", nickname.slice(0, 24));
-    session?.model.startRun(seed);
+    if (mode) lastSelection.mode = mode;
+    if (pact) lastSelection.pact = pact;
+    session?.model.startRun(seed, lastSelection.mode, lastSelection.pact);
+  },
+  setSelection(mode: GameMode, pact: PactId): void {
+    lastSelection = { mode, pact };
   },
   saveNickname(nickname: string): void {
     storage.set("nickname", nickname.slice(0, 24));
@@ -80,13 +87,16 @@ export const gameActions = {
     session?.model.closeManual();
   },
   restart(): void {
-    session?.model.startRun();
+    session?.model.startRun(undefined, lastSelection.mode, lastSelection.pact);
   },
   goTitle(): void {
     session?.model.goTitle();
   },
   chooseUpgrade(id: UpgradeId): void {
     session?.model.chooseUpgrade(id);
+  },
+  skipUpgrade(): void {
+    session?.model.skipUpgrade();
   },
   toggleMute(): void {
     if (!session) return;
@@ -254,7 +264,7 @@ export function startGame(canvas: HTMLCanvasElement, hooks: GameShellHooks): voi
 
     if (model.phase === "title") {
       if ((e.code === "Space" || e.code === "Enter") && !e.repeat) {
-        model.startRun();
+        model.startRun(undefined, lastSelection.mode, lastSelection.pact);
       } else if (e.code === "KeyR" && !e.repeat) {
         model.openManual();
       }
@@ -271,6 +281,8 @@ export function startGame(canvas: HTMLCanvasElement, hooks: GameShellHooks): voi
         const index = Number(e.code.slice(-1)) - 1;
         const choice = model.upgradeChoices[index];
         if (choice) model.chooseUpgrade(choice.id);
+      } else if (!e.repeat && (e.code === "Space" || e.code === "Enter") && model.upgradeChoices.length === 0) {
+        model.skipUpgrade();
       }
       return;
     }
@@ -317,7 +329,7 @@ export function startGame(canvas: HTMLCanvasElement, hooks: GameShellHooks): voi
   window.__tsDebug = {
     snapshot: () => model.getSnapshot(),
     telemetry: () => model.getTelemetry(),
-    start: (seed?: number) => model.startRun(seed ?? 4242),
+    start: (seed?: number, mode?: GameMode, pact?: PactId) => model.startRun(seed ?? 4242, mode, pact),
     advance: (seconds: number) => {
       const steps = Math.ceil(seconds * 60);
       for (let i = 0; i < steps; i++) {

@@ -127,9 +127,10 @@ export function CaseCard({
         <span className="tag tag-category">{item.categoryLabel}</span>
         {item.sponsor && <span className="tag tag-sponsor">Рекламный контракт</span>}
         {item.appeal && <span className="tag tag-appeal">Апелляция</span>}
+        {item.metaTag && <span className="tag tag-meta">{item.metaTag}</span>}
       </div>
 
-      <PostVisual ruleId={item.ruleId} hue={item.avatarHue} sponsor={item.sponsor} />
+      <PostVisual ruleId={item.ruleId} hue={item.avatarHue} sponsor={item.sponsor} variant={item.variantIndex} />
 
       <p className="case-post-text">«{item.text}»</p>
 
