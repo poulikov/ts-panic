@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { gameActions, startGame, stopGame } from "@/game/boot";
+import { PACTS } from "@/game/rules";
 import { storage } from "@/game/storage";
-import type { Decision, GameSnapshot, Telemetry } from "@/game/types";
+import type { Decision, GameMode, GameSnapshot, PactId, Telemetry } from "@/game/types";
 import { useSubmitLeaderboard } from "@/hooks/useLeaderboard";
 import { CaseCard } from "@/components/game/CaseCard";
 import { GameIcon } from "@/components/game/GameIcons";
@@ -17,10 +18,26 @@ function deltaLabel(key: string): string {
   return key === "safety" ? "Безоп." : key === "trust" ? "Довер." : "Выруч.";
 }
 
+function scanCostLabel(cost: number): string {
+  return cost < 2 ? "−1,5 с SLA" : "−3,5 с SLA";
+}
+
+function readInitialMode(): GameMode {
+  const m = storage.get<string>("lastMode", "career");
+  return m === "endless" || m === "daily" ? m : "career";
+}
+
+function readInitialPact(): PactId {
+  const p = storage.get<string>("lastPact", "none");
+  return PACTS.some((def) => def.id === p) ? (p as PactId) : "none";
+}
+
 export default function Home() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [snap, setSnap] = useState<GameSnapshot | null>(null);
   const [nickname, setNickname] = useState(() => storage.get<string>("nickname", "Стажёр №404"));
+  const [mode, setMode] = useState<GameMode>(readInitialMode);
+  const [pact, setPact] = useState<PactId>(readInitialPact);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [submittedId, setSubmittedId] = useState<number | null>(null);
   const [submitErrorFlag, setSubmitErrorFlag] = useState(false);
@@ -34,7 +51,6 @@ export default function Home() {
   const coffeeLabelRef = useRef<HTMLSpanElement>(null);
   const eventBarRef = useRef<HTMLDivElement>(null);
   const coffeeProgressRef = useRef<HTMLDivElement>(null);
-
   const leaderboardSubmit = useSubmitLeaderboard();
 
   useEffect(() => {
@@ -61,8 +77,9 @@ export default function Home() {
         scanBtnRef.current.dataset.cooldown = cooling ? "1" : "0";
       }
       if (scanLabelRef.current) {
+        const cost = window.__tsDebug?.snapshot().scanSlaCost ?? 3.5;
         scanLabelRef.current.textContent =
-          t.scannerCooldown > 0.05 ? `${t.scannerCooldown.toFixed(1)}с` : "Готово";
+          t.scannerCooldown > 0.05 ? `Перезарядка ${t.scannerCooldown.toFixed(1)}с` : scanCostLabel(cost);
       }
       if (coffeeBtnRef.current) {
         const left = Number(coffeeBtnRef.current.dataset.cups ?? "2");
@@ -111,12 +128,18 @@ export default function Home() {
     storage.set("nickname", value);
   }, []);
 
+  useEffect(() => {
+    gameActions.setSelection(mode, pact);
+    storage.set("lastMode", mode);
+    storage.set("lastPact", pact);
+  }, [mode, pact]);
+
   const handleStart = useCallback(() => {
     const clean = nickname.trim() || "Стажёр №404";
     updateNickname(clean);
     setSubmittedId(null);
-    gameActions.start(clean);
-  }, [nickname, updateNickname]);
+    gameActions.start(clean, undefined, mode, pact);
+  }, [nickname, mode, pact, updateNickname]);
 
   const handleSubmitScore = async () => {
     if (!snap || !snap.endInfo || submittedId !== null) return;
@@ -141,7 +164,13 @@ export default function Home() {
   const handleCopy = async () => {
     if (!snap?.endInfo) return;
     const accuracy = snap.totalDecisions ? Math.round((snap.correctCount / snap.totalDecisions) * 100) : 0;
-    const text = `T&S PANIC: «${snap.endInfo.rankTitle}» — счёт ${snap.score.toLocaleString("ru-RU")}, точность ${accuracy}%, день ${snap.day}/5. Модерация в MegaCore — экстремальный спорт!`;
+    const progress =
+      snap.mode === "career"
+        ? `день ${snap.day}/5`
+        : snap.mode === "endless"
+          ? `перегрузка ${snap.day}`
+          : `Кейс дня ${snap.dailyKey}`;
+    const text = `T&S PANIC (${snap.modeLabel}): «${snap.endInfo.rankTitle}» — счёт ${snap.score.toLocaleString("ru-RU")}, точность ${accuracy}%, ${progress}. Модерация в MegaCore — экстремальный спорт!`;
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
@@ -184,7 +213,7 @@ export default function Home() {
             <div className="top-brand-block">
               <div className="mini-logo"><span>T&amp;S</span> PANIC</div>
               <div className="day-pill">
-                <span>День {snap.day}/5</span>
+                <span>{snap.mode === "career" ? `День ${snap.day}/5` : snap.mode === "endless" ? `Перегрузка ${snap.day}` : "Кейс дня"}</span>
                 <strong>{snap.processed}/{snap.quota}</strong>
               </div>
             </div>
@@ -196,9 +225,9 @@ export default function Home() {
             </div>
 
             <div className="top-actions">
-              <div className="score-pill" title={`Лучший результат: ${snap.bestScore}`}>
+              <div className="score-pill" title={`Лучший результат: ${snap.bestScore}. Общий множитель: серия ×${snap.multiplier}, пакт ×${snap.pactMultiplier}`}>
                 <span>{snap.score.toLocaleString("ru-RU")}</span>
-                <small className={snap.multiplier > 1 ? "mult-hot" : ""}>×{snap.multiplier}</small>
+                <small className={snap.multiplier * snap.pactMultiplier > 1 ? "mult-hot" : ""}>×{Number((snap.multiplier * snap.pactMultiplier).toFixed(2))}</small>
               </div>
               <button type="button" className="btn btn-hud desktop-label-btn" onClick={gameActions.openManual} title="Кодекс правил (R)" aria-label="Открыть кодекс правил">
                 <GameIcon name="BookOpen" size={19} />
@@ -234,14 +263,19 @@ export default function Home() {
                   </div>
                 ))}
               </div>
-              <button type="button" className="btn btn-policy-open" onClick={gameActions.openManual}>
-                <GameIcon name="BookOpen" size={17} />
-                Все формулировки <kbd>R</kbd>
-              </button>
             </aside>
 
             <section className="center-stage" aria-label="Рабочий стол модератора">
               <div className="stage-status-stack">
+                {snap.pact !== "none" && (
+                  <div className={`pact-hud-banner ${snap.pactBroken ? "is-broken" : "is-active"}`} role="status">
+                    <GameIcon name={snap.pactBroken ? "AlertTriangle" : (PACTS.find((p) => p.id === snap.pact)?.icon ?? "Scale")} size={16} />
+                    <span>
+                      <strong>Пакт «{PACTS.find((p) => p.id === snap.pact)?.title}»</strong>
+                      {snap.pactBroken ? " — сгорел, играем без надбавки" : ` · ×${snap.pactMultiplier.toFixed(2).replace(/0$/, "")} к очкам`}
+                    </span>
+                  </div>
+                )}
                 {snap.tutorialTip && (
                   <div className="tutorial-banner" role="status">
                     <GameIcon name="Info" size={18} />
@@ -348,7 +382,7 @@ export default function Home() {
                   <GameIcon name="ScanSearch" size={19} />
                   <span className="tool-text">
                     <strong>{snap.current?.contextRevealed ? "Контекст открыт" : "Скан контекста"}</strong>
-                    <small><kbd>E</kbd> · <span ref={scanLabelRef}>Готово</span></small>
+                    <small><kbd>E</kbd> · <span ref={scanLabelRef}>{scanCostLabel(snap.scanSlaCost)}</span></small>
                   </span>
                   <i className="tool-cooldown-line" aria-hidden="true" />
                 </button>
@@ -454,6 +488,10 @@ export default function Home() {
         <TitleScreen
           snap={snap}
           nickname={nickname}
+          mode={mode}
+          pact={pact}
+          onModeChange={setMode}
+          onPactChange={setPact}
           onNicknameChange={updateNickname}
           onStart={handleStart}
           onManual={gameActions.openManual}
@@ -474,7 +512,9 @@ export default function Home() {
 
       {snap?.phase === "manual" && <ManualModal snap={snap} onClose={gameActions.closeManual} />}
 
-      {snap?.phase === "dayEnd" && <DayEndModal snap={snap} onChooseUpgrade={gameActions.chooseUpgrade} />}
+      {snap?.phase === "dayEnd" && (
+        <DayEndModal snap={snap} onChooseUpgrade={gameActions.chooseUpgrade} onSkipUpgrade={gameActions.skipUpgrade} />
+      )}
 
       {snap && (snap.phase === "victory" || snap.phase === "gameover") && (
         <EndScreen
