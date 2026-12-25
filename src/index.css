@@ -2860,6 +2860,7 @@ kbd {
 
 @media (max-width: 899px) and (max-height: 760px) {
   .day-end-modal .new-rules-preview { display: none; }
+}
 
 .tool-text strong kbd { margin-left: 4px; }
 
