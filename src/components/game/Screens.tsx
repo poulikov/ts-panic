@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { GameSnapshot, UpgradeId } from "@/game/types";
+import type { GameMode, GameSnapshot, PactId, UpgradeId } from "@/game/types";
 import { ACTION_LABELS } from "@/game/types";
-import { RULE_LIST } from "@/game/rules";
+import { ACHIEVEMENTS, MODE_DEFS, PACTS, RULE_LIST } from "@/game/rules";
 import { storage } from "@/game/storage";
 import { IS_STATIC_PAGES } from "@/lib/runtimeMode";
 import { GameIcon } from "./GameIcons";
@@ -38,6 +38,10 @@ export function NicknameInput({
 export function TitleScreen({
   snap,
   nickname,
+  mode,
+  pact,
+  onModeChange,
+  onPactChange,
   onNicknameChange,
   onStart,
   onManual,
@@ -45,11 +49,22 @@ export function TitleScreen({
 }: {
   snap: GameSnapshot;
   nickname: string;
+  mode: GameMode;
+  pact: PactId;
+  onModeChange: (m: GameMode) => void;
+  onPactChange: (p: PactId) => void;
   onNicknameChange: (v: string) => void;
   onStart: () => void;
   onManual: () => void;
   onLeaderboard: () => void;
 }) {
+  const selectedPact = PACTS.find((p) => p.id === pact) ?? PACTS[0];
+  const leadText =
+    mode === "career"
+      ? "Пять смен на фабрике контента. Штампуй посты, лови ИИ на вранье и удержи Безопасность, Доверие и Выручку до отчёта инвесторам."
+      : mode === "endless"
+        ? "Сразу 7 правил, без обучения. Каждая перегрузка короче по SLA и хитрее Клерком-9000. Сколько уровней выживешь?"
+        : "18 одинаковых для всех игроков кейсов на сегодня. Скан стоит времени — докажи друзьям, что твоя интуиция лучше ихней.";
   return (
     <section className="screen-overlay title-screen" aria-label="Главное меню">
       <div className="title-panel">
@@ -60,10 +75,48 @@ export function TitleScreen({
           <span className="brand-bang">!</span>
         </div>
         <h1 className="title-subhead">Бан за баном</h1>
-        <p className="title-lead">
-          Пять смен на фабрике контента. Штампуй посты, лови ИИ на вранье и удержи <strong>Безопасность</strong>,{" "}
-          <strong>Доверие</strong> и <strong>Выручку</strong> до отчёта инвесторам.
-        </p>
+        <p className="title-lead">{leadText}</p>
+
+        <div className="mode-grid" role="group" aria-label="Режим игры">
+          {(Object.keys(MODE_DEFS) as GameMode[]).map((m) => {
+            const def = MODE_DEFS[m];
+            return (
+              <button
+                key={m}
+                type="button"
+                className={`mode-card ${mode === m ? "is-selected" : ""}`}
+                aria-pressed={mode === m}
+                onClick={() => onModeChange(m)}
+              >
+                <GameIcon name={def.icon} size={18} />
+                <strong>{def.shortTitle}</strong>
+                <span>{m === "career" ? "5 смен + обучение" : m === "endless" ? "Хардкор без дна" : "Общий сид на дату"}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="pact-box">
+          <div className="pact-box-head">
+            <span>Пакт с отделом <small>· необязательно, множитель очков</small></span>
+            <strong>×{selectedPact.multiplier === 1 ? "1.0" : selectedPact.multiplier.toFixed(1)}</strong>
+          </div>
+          <div className="pact-grid" role="group" aria-label="Пакт отдела">
+            {PACTS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`pact-chip ${pact === p.id ? "is-selected" : ""}`}
+                aria-pressed={pact === p.id}
+                onClick={() => onPactChange(p.id)}
+              >
+                <GameIcon name={p.icon} size={15} />
+                <span>{p.shortTitle}</span>
+              </button>
+            ))}
+          </div>
+          <p className="pact-desc">{selectedPact.description}</p>
+        </div>
 
         <div className="title-controls-grid">
           <div className="control-preview preview-red">
@@ -109,8 +162,8 @@ export function TitleScreen({
         </div>
 
         <div className="title-footer-meta">
-          <span>Твой лучший счёт: <strong>{snap.bestScore.toLocaleString("ru-RU")}</strong></span>
-          <span>3–5 минут на карьеру</span>
+          <span>Лучший счёт: <strong>{snap.bestScore.toLocaleString("ru-RU")}</strong></span>
+          <span title="Сохраняются в этом браузере. Список — в Кодексе правил.">Награды: <strong>{snap.achievements.length}/{ACHIEVEMENTS.length}</strong></span>
         </div>
       </div>
 
@@ -170,7 +223,7 @@ export function PauseModal({
             : "Конвейер подождёт. SLA и события не двигаются, пока ты пьёшь чай."}
         </p>
         <div className="pause-summary">
-          <span>День {snap.day} · {snap.processed}/{snap.quota} кейсов</span>
+          <span>{snap.mode === "career" ? `День ${snap.day}` : snap.mode === "endless" ? `Перегрузка ${snap.day}` : "Кейс дня"} · {snap.processed}/{snap.quota} кейсов</span>
           <span>{snap.score.toLocaleString("ru-RU")} очков</span>
         </div>
         <div className="modal-actions-stack">
@@ -188,7 +241,7 @@ export function PauseModal({
           </button>
           <button type="button" className="btn btn-secondary" onClick={onRestart}>
             <GameIcon name="RotateCcw" size={18} />
-            Начать карьеру заново
+            {snap.mode === "career" ? "Начать карьеру заново" : snap.mode === "endless" ? "Начать бесконечную заново" : "Начать Кейс дня заново"}
           </button>
           <button type="button" className="btn btn-ghost" onClick={onGoTitle}>
             <GameIcon name="Home" size={18} />
@@ -252,8 +305,8 @@ export function ManualModal({
             <p>ИИ часто прав на простых постах, но путает сатиру, кино и критику MegaCore. На сбое или под давлением продаж советы могут вредить.</p>
           </div>
           <div className="system-note">
-            <strong><GameIcon name="ScanSearch" size={17} /> Сканер контекста [E]</strong>
-            <p>Открывает скрытую строку улик по карточке. Перезарядка 8 секунд. Сканирование бесплатно, но время SLA продолжает идти.</p>
+            <strong><GameIcon name="ScanSearch" size={17} /> Сканер контекста [E] — теперь не бесплатный</strong>
+            <p>Открывает скрытую строку улик, но сразу сжигает <b>−3,5 секунды SLA</b> текущей карточки (перезарядка 4 с). Апгрейд «Сканер» снижает цену до −1,5 с и перезарядку до 2 с. Скан никогда не сжигает карточку мгновенно.</p>
           </div>
           <div className="system-note">
             <strong><GameIcon name="Coffee" size={17} /> Кофе [C] — slow-motion</strong>
@@ -263,10 +316,36 @@ export function ManualModal({
             <strong><GameIcon name="Gauge" size={17} /> Три шкалы жизни</strong>
             <p>Если <b>Безопасность</b>, <b>Доверие</b> или <b>Выручка</b> падают до 0 — тебя увольняют. Удаление рекламы по правилам бьёт по Выручке, но не ломает комбо!</p>
           </div>
+          <div className="system-note">
+            <strong><GameIcon name="Shuffle" size={17} /> Развилки и режимы</strong>
+            <p>Один и тот же текст поста может означать разные вещи — смотри улики сканера, метки аккаунта и не доверяй памяти. В <b>Бесконечной смене</b> нет обучения и последнего дня, в <b>Кейсе дня</b> — 18 общих для всех карточек.</p>
+          </div>
+          <div className="system-note">
+            <strong><GameIcon name="Scale" size={17} /> Пакты и события</strong>
+            <p>Пакты дают ×1.35–1.5 к очкам, но сгорают при нарушении условия (разбитый пакт можно продолжать играть). Новые события: <b>Внеплановый аудит</b> (штрафы ×1.5, за чистую работу +500 очков) и <b>Вирусный всплеск</b> (очки ×2, риск ×2).</p>
+          </div>
+        </div>
+
+        <div className="manual-achievements">
+          <h3>Награды MegaCore — открыто {snap.achievements.length} из {ACHIEVEMENTS.length}</h3>
+          <div className="achievements-grid">
+            {ACHIEVEMENTS.map((a) => {
+              const unlocked = snap.achievements.some((u) => u.id === a.id);
+              return (
+                <div key={a.id} className={`achievement-item ${unlocked ? "is-unlocked" : "is-locked"}`} title={a.description}>
+                  <GameIcon name={unlocked ? a.icon : "ShieldAlert"} size={17} />
+                  <div>
+                    <strong>{a.title}</strong>
+                    <span>{a.description}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         <div className="manual-rules-head">
-          <h3>{showAll ? "Все 10 правил корпорации" : `Активные правила смены (день ${snap.day})`}</h3>
+          <h3>{showAll || snap.policyRules.length === RULE_LIST.length ? "Все 10 правил корпорации" : `Активные правила смены (день ${snap.day})`}</h3>
           <button type="button" className="btn btn-secondary btn-small" onClick={() => setShowAll((v) => !v)}>
             {showAll ? "Только текущую смену" : "Показать все правила"}
           </button>
@@ -304,23 +383,40 @@ const UPGRADE_ICONS_SHORTCUT = ["1", "2", "3"];
 export function DayEndModal({
   snap,
   onChooseUpgrade,
+  onSkipUpgrade,
 }: {
   snap: GameSnapshot;
   onChooseUpgrade: (id: UpgradeId) => void;
+  onSkipUpgrade: () => void;
 }) {
   const stats = snap.dayStats;
   const preview = snap.nextDayPreview;
+  const isEndless = snap.mode === "endless";
   return (
     <div className="modal-backdrop">
       <section className="modal-card day-end-modal" role="dialog" aria-modal="true" aria-labelledby="dayend-title">
         <div className="day-end-banner">
           <div>
-            <div className="eyebrow">Смена {stats?.day ?? snap.day} из 5 закрыта</div>
-            <h2 id="dayend-title">Ты выжил до конца рабочего дня!</h2>
-            <p>Корпоративный бонус начислен. Теперь выбери инструмент, который поможет пережить следующий цирк.</p>
+            <div className="eyebrow">{isEndless ? `Перегрузка ${stats?.day ?? snap.day} отбита` : `Смена ${stats?.day ?? snap.day} из 5 закрыта`}</div>
+            <h2 id="dayend-title">{isEndless ? "Перерыв на кофе — выживаем дальше!" : "Ты выжил до конца рабочего дня!"}</h2>
+            <p>
+              {isEndless
+                ? "Корпорация подкинула +8 к каждой шкале и полный термос кофе. Выбери апгрейд перед следующей перегрузкой."
+                : "Корпоративный бонус начислен. Теперь выбери инструмент, который поможет пережить следующий цирк."}
+            </p>
           </div>
           <div className="day-bonus-seal">+{stats?.bonusScore ?? 0}<small>БОНУС</small></div>
         </div>
+
+        {snap.unlockedThisRun.length > 0 && (
+          <div className="run-achievements-strip" aria-label="Полученные награды">
+            <GameIcon name="Trophy" size={16} />
+            <span>Награды забега:</span>
+            {snap.unlockedThisRun.map((a) => (
+              <strong key={a.id} className="achievement-pill"><GameIcon name={a.icon} size={13} /> {a.title}</strong>
+            ))}
+          </div>
+        )}
 
         <div className="stats-grid-4">
           <div className="stat-tile">
@@ -350,7 +446,7 @@ export function DayEndModal({
             <div className="next-day-memo">
               <div className="memo-head">
                 <GameIcon name="Megaphone" size={20} />
-                <strong>Приказ на День {preview.day}: «{preview.title}»</strong>
+                <strong>{isEndless ? `Следующая перегрузка ${preview.day}` : `Приказ на День ${preview.day}`}: «{preview.title}»</strong>
               </div>
               <p>{preview.memo}</p>
             </div>
@@ -374,19 +470,30 @@ export function DayEndModal({
           </>
         )}
 
-        <h3 className="upgrade-heading">Выбери 1 апгрейд бесплатно (или клавиши 1–3):</h3>
-        <div className="upgrade-grid">
-          {snap.upgradeChoices.map((upgrade, index) => (
-            <button key={upgrade.id} type="button" className="upgrade-card" onClick={() => onChooseUpgrade(upgrade.id)}>
-              <span className="upgrade-number">{UPGRADE_ICONS_SHORTCUT[index]}</span>
-              <span className="upgrade-icon-wrap"><GameIcon name={upgrade.icon} size={28} /></span>
-              <span className="upgrade-tag">{upgrade.tag}</span>
-              <strong>{upgrade.title}</strong>
-              <p>{upgrade.description}</p>
-              <span className="upgrade-cta">Взять в смену <GameIcon name="ChevronRight" size={17} /></span>
+        {snap.upgradeChoices.length > 0 ? (
+          <>
+            <h3 className="upgrade-heading">Выбери 1 апгрейд бесплатно (или клавиши 1–3):</h3>
+            <div className="upgrade-grid">
+              {snap.upgradeChoices.map((upgrade, index) => (
+                <button key={upgrade.id} type="button" className="upgrade-card" onClick={() => onChooseUpgrade(upgrade.id)}>
+                  <span className="upgrade-number">{UPGRADE_ICONS_SHORTCUT[index]}</span>
+                  <span className="upgrade-icon-wrap"><GameIcon name={upgrade.icon} size={28} /></span>
+                  <span className="upgrade-tag">{upgrade.tag}</span>
+                  <strong>{upgrade.title}</strong>
+                  <p>{upgrade.description}</p>
+                  <span className="upgrade-cta">Взять в смену <GameIcon name="ChevronRight" size={17} /></span>
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="upgrade-empty-box">
+            <p>Все 8 апгрейдов уже в твоём арсенале — ты собрал полный киберпанк-модернизацию офиса.</p>
+            <button type="button" className="btn btn-primary btn-hero" onClick={onSkipUpgrade} autoFocus>
+              Идти дальше: уровень {snap.day + 1} <kbd>Space</kbd>
             </button>
-          ))}
-        </div>
+          </div>
+        )}
 
         {snap.ownedUpgradeDetails.length > 0 && (
           <div className="owned-upgrades-line">
@@ -441,14 +548,29 @@ export function EndScreen({
           <div className="end-stats-grid">
             <div><span>Счёт</span><strong>{snap.score.toLocaleString("ru-RU")}</strong></div>
             <div><span>Точность</span><strong>{accuracy}%</strong></div>
-            <div><span>День</span><strong>{snap.day} / 5</strong></div>
+            <div>
+              <span>{snap.mode === "career" ? "День" : snap.mode === "endless" ? "Уровень" : "Дата сида"}</span>
+              <strong>
+                {snap.mode === "career" ? `${snap.day} / 5` : snap.mode === "endless" ? snap.day : snap.dailyKey.slice(5).split("-").reverse().join(".")}
+              </strong>
+            </div>
             <div><span>Макс. комбо</span><strong>{snap.bestStreak}</strong></div>
           </div>
+
+          {snap.unlockedThisRun.length > 0 && (
+            <div className="run-achievements-strip end-achievements" aria-label="Новые награды">
+              <GameIcon name="Trophy" size={16} />
+              <span>Открыто наград за забег: {snap.unlockedThisRun.length}</span>
+              {snap.unlockedThisRun.slice(0, 4).map((a) => (
+                <strong key={a.id} className="achievement-pill" title={a.description}><GameIcon name={a.icon} size={13} /> {a.title}</strong>
+              ))}
+            </div>
+          )}
 
           <div className="end-actions">
             <button type="button" className="btn btn-primary btn-hero" onClick={onRestart} autoFocus>
               <GameIcon name="RotateCcw" size={20} />
-              Пройти карьеру ещё раз
+              {snap.mode === "daily" ? "Повторить Кейс дня" : snap.mode === "endless" ? "Новая бесконечная смена" : "Пройти карьеру ещё раз"}
             </button>
             <button type="button" className="btn btn-secondary" onClick={onCopy}>
               <GameIcon name="Copy" size={18} />
