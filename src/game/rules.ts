@@ -1,4 +1,4 @@
-import type { CorporateEventDef, RuleDef, UpgradeDef } from "./types";
+import type { AchievementDef, CorporateEventDef, GameMode, PactDef, PactId, RuleDef, UpgradeDef } from "./types";
 
 export const RULES: Record<string, RuleDef> = {
   scam: {
@@ -210,13 +210,108 @@ export const CORPORATE_EVENTS: Record<string, CorporateEventDef> = {
     duration: 12,
     icon: "Gauge",
   },
+  audit_flash: {
+    id: "audit_flash",
+    title: "Внутренний аудит сидит за спиной",
+    shortTitle: "Внеплановый аудит",
+    description: "Штрафы шкал за ошибки выросли на 50%. Отработай аудит без ошибок — получишь премию и награду!",
+    duration: 13,
+    icon: "ShieldAlert",
+  },
+  viral_spike: {
+    id: "viral_spike",
+    title: "Вирусный всплеск: все репостят всё",
+    shortTitle: "Вирусный всплеск",
+    description: "Правильные штампы дают ×2 очков! Но ошибочное «Оставить» добивает Доверие ещё сильнее (−4 сверху).",
+    duration: 13,
+    icon: "Flame",
+  },
 };
+
+export const MODE_DEFS: Record<GameMode, { id: GameMode; title: string; shortTitle: string; tagline: string; icon: string }> = {
+  career: {
+    id: "career",
+    title: "Карьера",
+    shortTitle: "Карьера · 5 смен",
+    tagline: "5 смен с обучением, новыми правилами и апгрейдами",
+    icon: "BriefcaseBusiness",
+  },
+  endless: {
+    id: "endless",
+    title: "Бесконечная смена",
+    shortTitle: "Бесконечная",
+    tagline: "Перегрузки до бесконечности: SLA падает, все правила сразу, перерывы с апгрейдами",
+    icon: "Infinity",
+  },
+  daily: {
+    id: "daily",
+    title: "Кейс дня",
+    shortTitle: "Кейс дня",
+    tagline: "18 одинаковых для всех кейсов на сегодня. Один сид — честное сравнение с друзьями",
+    icon: "CalendarDays",
+  },
+};
+
+export const PACTS: PactDef[] = [
+  {
+    id: "none",
+    title: "Без пакта",
+    shortTitle: "Без пакта",
+    description: "Обычная работа без дополнительных обязательств перед корпорацией.",
+    multiplier: 1,
+    icon: "Coffee",
+  },
+  {
+    id: "salesFriend",
+    title: "Друг продаж",
+    shortTitle: "Друг продаж",
+    description: "Очки ×1.5, но НЕЛЬЗЯ удалять спонсорские посты (их будет много!). Одно удаление рекламы сжигает пакт навсегда.",
+    multiplier: 1.5,
+    icon: "BadgeDollarSign",
+  },
+  {
+    id: "zeroScan",
+    title: "Интуиция стажёра",
+    shortTitle: "Без сканера",
+    description: "Очки ×1.4, если не нажимать ручной скан [E]. Ручной скан сгорит, но контекст всё равно откроется.",
+    multiplier: 1.4,
+    icon: "Eye",
+  },
+  {
+    id: "tightSla",
+    title: "Скоростной режим",
+    shortTitle: "SLA −25%",
+    description: "Очки ×1.35, но каждый кейс живёт на 25% меньше времени. Зато +2 чашки кофе на смену.",
+    multiplier: 1.35,
+    icon: "Zap",
+  },
+];
+
+export const PACT_MULTIPLIERS: Record<PactId, number> = {
+  none: 1,
+  salesFriend: 1.5,
+  zeroScan: 1.4,
+  tightSla: 1.35,
+};
+
+export const ACHIEVEMENTS: AchievementDef[] = [
+  { id: "first_shift", title: "Первый штамп в реестре", description: "Закрыть первую смену в Карьере", icon: "Award" },
+  { id: "streak_15", title: "Руки помнят штамп", description: "Серия из 15 правильных решений подряд", icon: "Flame" },
+  { id: "streak_30", title: "Человек-штамповочный пресс", description: "Серия из 30 правильных решений подряд", icon: "Zap" },
+  { id: "perfect_day", title: "Ни одной петиции", description: "Закрыть смену (10+ кейсов) со 100% точностью", icon: "ShieldPlus" },
+  { id: "career_win", title: "Пережить инвесторов", description: "Пройти все 5 дней Карьеры", icon: "Trophy" },
+  { id: "endless_5", title: "Перегрузочный титан", description: "Дойти до 5-го уровня Бесконечной смены", icon: "Crown" },
+  { id: "daily_clear", title: "Человек календаря", description: "Пройти «Кейс дня» до конца", icon: "BadgeCheck" },
+  { id: "pact_fulfilled", title: "Слово держит крепче кода", description: "Финишировать с несгоревшим пактом (15+ решений)", icon: "Scale" },
+  { id: "audit_survivor", title: "Чист перед аудитом", description: "Отработать «Внеплановый аудит» без единой ошибки (+500 очков)", icon: "ScanSearch" },
+  { id: "scanner_miser", title: "Глаз-алмаз", description: "Закрыть смену (10+ кейсов) вообще без ручных сканов [E]", icon: "Eye" },
+];
 
 export const UPGRADES: UpgradeDef[] = [
   {
     id: "scanner",
     title: "Квантовый сканер контекста",
-    description: "Перезарядка сканера снижается с 8 до 3.5 секунд. Недоверие к ИИ становится сверхбыстрым.",
+    description: "Скан контекста стоит −1,5 с SLA вместо −3,5 с, а перезарядка падает с 4 до 2 секунд.",
     tag: "Меньше угадайки",
     icon: "ScanSearch",
   },
@@ -292,5 +387,7 @@ export const MANAGER_QUIPS = {
     ai_glitch: { from: "Брендон · Алгоритмы", role: "Рекомендательные системы", text: "Клерк-9000 скачал обновление 0.0.1-alpha. Он теперь философски относится к фактам." },
     sales_pressure: { from: "Дэн · Growth", role: "Друг рекламодателей", text: "Друзья, небольшая «рекомендация настроения»: спонсорские посты лучше смотрятся в ленте. Любые." },
     prime_time: { from: "Вера · Метрики", role: "Графики вверх", text: "Пользователи проснулись все сразу! Классика вечера. Почему вы не успеваете штамповать?!" },
+    audit_flash: { from: "Кларк · Внутренний аудит", role: "Смотрит через плечо", text: "Не оборачивайтесь. Я просто буду стоять здесь и пересчитывать каждый ваш промах с коэффициентом 1,5." },
+    viral_spike: { from: "Брендон · Алгоритмы", role: "Рекомендательные системы", text: "Мы решили показать все посты сразу всем! В правильных штампах очков вдвое больше, в ошибках — пожар вдвое горячее." },
   },
 };

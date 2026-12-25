@@ -34,6 +34,35 @@ export interface RuleDef {
   icon: string;
 }
 
+export type GameMode = "career" | "endless" | "daily";
+
+export type PactId = "none" | "salesFriend" | "zeroScan" | "tightSla";
+
+export interface ScenarioVariant {
+  action: Decision;
+  context: string;
+  hint: string;
+  aiTrap?: string;
+  severe?: number;
+  label?: string;
+}
+
+export interface PactDef {
+  id: PactId;
+  title: string;
+  shortTitle: string;
+  description: string;
+  multiplier: number;
+  icon: string;
+}
+
+export interface AchievementDef {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+}
+
 export interface ScenarioTemplate {
   id: string;
   ruleId: RuleId;
@@ -46,6 +75,7 @@ export interface ScenarioTemplate {
   severe?: number;
   sponsorOk?: boolean;
   aiTrap?: string;
+  variants?: ScenarioVariant[];
 }
 
 export interface CaseInstance {
@@ -74,9 +104,11 @@ export interface CaseInstance {
   contextRevealed: boolean;
   slaTotal: number;
   slaLeft: number;
+  variantIndex: number;
+  metaTag: string;
 }
 
-export type EventType = "ai_glitch" | "sales_pressure" | "prime_time";
+export type EventType = "ai_glitch" | "sales_pressure" | "prime_time" | "audit_flash" | "viral_spike";
 
 export interface CorporateEventDef {
   id: EventType;
@@ -143,6 +175,15 @@ export interface EndInfo {
 export interface GameSnapshot {
   phase: Phase;
   returnPhase: "title" | "playing" | "paused";
+  mode: GameMode;
+  modeLabel: string;
+  pact: PactId;
+  pactBroken: boolean;
+  pactMultiplier: number;
+  scanSlaCost: number;
+  dailyKey: string;
+  achievements: AchievementDef[];
+  unlockedThisRun: AchievementDef[];
   day: number;
   dayTitle: string;
   daySubtitle: string;

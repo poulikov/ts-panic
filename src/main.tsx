@@ -8,6 +8,7 @@ import '@fontsource/jetbrains-mono/400.css'
 import '@fontsource/jetbrains-mono/600.css'
 import '@fontsource/jetbrains-mono/700.css'
 import './index.css'
+import './v2.css'
 import { TRPCProvider } from "@/providers/trpc"
 import { IS_STATIC_PAGES } from "@/lib/runtimeMode"
 import App from './App.tsx'
