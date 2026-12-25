@@ -216,3 +216,7 @@
   .day-pill { white-space: nowrap; flex-shrink: 0; }
   .day-pill span { white-space: nowrap; }
 }
+
+@media (min-width: 900px) {
+  .mode-card strong { white-space: nowrap; font-size: 11px; letter-spacing: -0.02em; }
+}
