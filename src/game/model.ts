@@ -1,8 +1,10 @@
 import { mulberry32, pick, randInt, shuffle } from "./rng";
-import { CORPORATE_EVENTS, DAYS, MANAGER_QUIPS, RULES, UPGRADES } from "./rules";
-import { AUTHORS, SCENARIOS } from "./scenarios";
+import { ACHIEVEMENTS, CORPORATE_EVENTS, DAYS, MANAGER_QUIPS, PACT_MULTIPLIERS, PACTS, RULES, UPGRADES } from "./rules";
+import { AUTHORS } from "./scenarios";
+import { ALL_SCENARIOS as SCENARIOS } from "./scenarios-v2";
 import { storage } from "./storage";
 import type {
+  AchievementDef,
   CaseInstance,
   CorporateEventDef,
   DayStats,
@@ -11,9 +13,11 @@ import type {
   EventType,
   Feedback,
   GameEffect,
+  GameMode,
   GameSnapshot,
   ManagerMessage,
   Metrics,
+  PactId,
   Phase,
   RuleDef,
   ScenarioTemplate,
@@ -21,6 +25,20 @@ import type {
   UpgradeDef,
   UpgradeId,
 } from "./types";
+
+interface DayConfigLike {
+  day: number;
+  title: string;
+  subtitle: string;
+  quota: number;
+  slaSeconds: number;
+  ruleIds: string[];
+  newRuleIds: string[];
+  memo: string;
+  aiAccuracy: number;
+}
+
+const ALL_RULE_IDS = ["scam", "clean", "crisis", "danger", "context", "privacy", "legal", "satire", "health", "copyright"];
 
 const OTHER_ACTIONS: Record<Decision, Decision[]> = {
   keep: ["remove", "escalate"],
@@ -38,6 +56,48 @@ const TUTORIAL_TIPS = [
 
 const GOOD_TITLES = ["Штамп в точку!", "Политика победила!", "Чисто и по кодексу", "Лента довольна", "Клерк молча записал"];
 
+const META_TAGS = [
+  "Переслано 14 раз",
+  "Ссылка сокращена",
+  "Переведено автопереводчиком",
+  "Скриншот без источника",
+  "Геометка отключена",
+  "Опубликовано в 3 ночи",
+  "В комментариях 86 споров",
+  "Репост из закрытой группы",
+  "Автор отредактировал 3 раза",
+  "Без вложений и файлов",
+];
+
+const TOKEN_VALUES: Record<string, string[]> = {
+  sum: ["75 000 ₽", "250 000 ₽", "480 000 ₽", "900 000 ₽", "1,4 млн ₽"],
+  coin: ["MegaCoin", "ShibaKot", "RocketDoge", "QuantumRub", "BabkaCoin"],
+  brand: ["MegaCore", "MegaPhone", "MegaCloud", "QuickShop"],
+  pct: ["777", "999", "1500", "1000"],
+  hours: ["6", "12", "24"],
+};
+
+function fillTokens(text: string, rng: () => number): string {
+  return text.replace(/\{(sum|coin|brand|pct|hours)\}/g, (_m, key: string) => pick(rng, TOKEN_VALUES[key]));
+}
+
+function getLocalDailyKey(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function seedFromKey(key: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
 function clampMetric(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
@@ -52,6 +112,11 @@ export class TrustGameModel {
   pausedByBlur = false;
   muted = false;
   runId = 0;
+
+  mode: GameMode = "career";
+  pact: PactId = "none";
+  pactBroken = false;
+  dailyKey = getLocalDailyKey();
 
   day = 1;
   metrics: Metrics = { safety: 82, trust: 82, revenue: 76 };
@@ -80,10 +145,17 @@ export class TrustGameModel {
   coffeeCapacity = 2;
   coffeeTimeLeft = 0;
   scannerCooldown = 0;
-  scannerMax = 8;
+  scannerMax = 4;
   prShieldUsed = false;
 
+  unlockedIds: string[] = (() => {
+    const saved = storage.get<unknown>("achievements", []);
+    return Array.isArray(saved) ? saved.filter((x): x is string => typeof x === "string") : [];
+  })();
+  unlockedThisRunIds: string[] = [];
+
   private rng: () => number = mulberry32(1);
+  private caseRng: () => number = mulberry32(2);
   private seed = 1;
   private uidCounter = 1;
   private messageCounter = 1;
@@ -93,6 +165,8 @@ export class TrustGameModel {
   private lastTickSecond = -1;
   private eventsFired = 0;
   private nextEventAt = 5;
+  private auditMistakes = 0;
+  private manualScansThisDay = 0;
   private actionCounts: Record<Decision, number> = { keep: 0, remove: 0, escalate: 0 };
   private recentTemplateIds: string[] = [];
   private spawnIndexInDay = 0;
@@ -109,9 +183,85 @@ export class TrustGameModel {
     return this.ownedUpgrades.includes(id);
   }
 
-  startRun(seed?: number): void {
-    this.seed = seed ?? ((Date.now() ^ 0x9e3779b9) >>> 0);
+  get scanSlaCost(): number {
+    return this.hasUpgrade("scanner") ? 1.5 : 3.5;
+  }
+
+  get pactMultiplier(): number {
+    return this.pactBroken || this.pact === "none" ? 1 : PACT_MULTIPLIERS[this.pact];
+  }
+
+  get modeLabel(): string {
+    return this.mode === "career" ? "Карьера" : this.mode === "endless" ? "Бесконечная смена" : "Кейс дня";
+  }
+
+  getDayCfg(day = this.day): DayConfigLike {
+    if (this.mode === "career") {
+      return DAYS[Math.min(Math.max(day, 1), DAYS.length) - 1];
+    }
+    if (this.mode === "daily") {
+      return {
+        day: 1,
+        title: "Кейс дня: общий конвейер",
+        subtitle: `Сид дня ${this.dailyKey} — одинаковый у всех игроков`,
+        quota: 18,
+        slaSeconds: 12.5,
+        ruleIds: ALL_RULE_IDS,
+        newRuleIds: [],
+        memo: "18 общих кейсов на сегодня. Правила все активны с первой секунды, сканы стоят SLA. Удачи — позывные в одном чате!",
+        aiAccuracy: 0.84,
+      };
+    }
+
+    // Endless progression: levels ramp SLA pressure, quota and AI overconfidence.
+    if (day === 1) {
+      return {
+        day: 1,
+        title: "Перегрузка 1 · Разгон",
+        subtitle: "Сразу 7 правил, без разминки",
+        quota: 12,
+        slaSeconds: 13.5,
+        ruleIds: ALL_RULE_IDS.slice(0, 7),
+        newRuleIds: [],
+        memo: "Первая перегрузка закрыта. Дальше подключают сатиру и медицину, а Клерк-9000 становится увереннее.",
+        aiAccuracy: 0.85,
+      };
+    }
+    if (day === 2) {
+      return {
+        day: 2,
+        title: "Перегрузка 2 · Сатира и чай",
+        subtitle: "Добавлены сатира и медицина, SLA короче",
+        quota: 13,
+        slaSeconds: 12.5,
+        ruleIds: ALL_RULE_IDS.slice(0, 9),
+        newRuleIds: ["satire", "health"],
+        memo: "С третьего уровня активны все 10 правил кодекса, включая копирайт. SLA продолжит сжиматься до 6 секунд.",
+        aiAccuracy: 0.82,
+      };
+    }
+    const level = day;
+    return {
+      day: level,
+      title: `Перегрузка ${level} · Кот в машине`,
+      subtitle: level === 3 ? "Все 10 правил в игре. Полный ад-кап." : "SLA падает, Клерк-9000 наглеет",
+      quota: Math.min(22, 13 + (level - 1)),
+      slaSeconds: Math.max(6, Number((12.5 - (level - 2) * 0.7).toFixed(2))),
+      ruleIds: ALL_RULE_IDS,
+      newRuleIds: level === 3 ? ["copyright"] : [],
+      memo: `Перегрузка ${level + 1} будет ещё быстрее. Между перегрузками начальница даёт +8 к каждой шкале и полный термос кофе.`,
+      aiAccuracy: Math.max(0.55, Number((0.82 - (level - 2) * 0.03).toFixed(3))),
+    };
+  }
+
+  startRun(seed?: number, mode: GameMode = "career", pact: PactId = "none"): void {
+    this.mode = mode;
+    this.pact = pact;
+    this.pactBroken = false;
+    this.dailyKey = getLocalDailyKey();
+    this.seed = mode === "daily" ? (seed ?? seedFromKey(this.dailyKey)) : (seed ?? ((Date.now() ^ 0x9e3779b9) >>> 0));
     this.rng = mulberry32(this.seed);
+    this.caseRng = mulberry32((this.seed ^ 0x85ebca6b) >>> 0);
     this.runId += 1;
     this.metrics = { safety: 82, trust: 82, revenue: 76 };
     this.score = 0;
@@ -120,17 +270,29 @@ export class TrustGameModel {
     this.correctCount = 0;
     this.totalDecisions = 0;
     this.ownedUpgrades = [];
+    this.upgradeChoices = [];
     this.endInfo = null;
     this.dayStats = null;
     this.managerChat = [];
     this.feedback = null;
-    this.pushManager("Ева · Trust & Safety", "Начальница смены", "Смена началась! Скам удаляем, кризисы эскалируем, мемы оставляем. Клерк-9000 иногда говорит странное, но уверенно.", "corporate");
+    this.unlockedThisRunIds = [];
+
+    const welcome =
+      mode === "daily"
+        ? `Кейс дня ${this.dailyKey}: 18 одинаковых для всех карточек. Сканы стоят SLA, пакт ${pact === "none" ? "не выбран" : "активен"}. Покажи, на что способен твой штамп!`
+        : mode === "endless"
+          ? "Бесконечная смена! Перегрузки будут нарастать, все правила включаются поэтапно. Выживи как можно дольше — я верю... наверное."
+          : "Смена началась! Скам удаляем, кризисы эскалируем, мемы оставляем. Скан контекста теперь стоит время SLA — трать его с умом.";
+    this.pushManager("Ева · Trust & Safety", "Начальница смены", welcome, "corporate");
+    if (pact !== "none") {
+      const p = PACTS.find((x) => x.id === pact)!;
+      this.pushManager("Отдел корпоративных пактов", "Доп. соглашение №404", `Пакт «${p.title}» подписан: ${p.description}`, "corporate");
+    }
     this.startDay(1);
     this.onEffect({ type: "start" });
   }
 
   private startDay(day: number): void {
-    const cfg = DAYS[day - 1];
     this.day = day;
     this.processedReset();
     this.queue = [];
@@ -138,22 +300,26 @@ export class TrustGameModel {
     this.recentTemplateIds = [];
     this.spawnIndexInDay = 0;
     this.actionCounts = { keep: 0, remove: 0, escalate: 0 };
-    this.coffeeCapacity = this.hasUpgrade("coffee") ? 4 : 2;
+    this.coffeeCapacity = (this.hasUpgrade("coffee") ? 4 : 2) + (this.pact === "tightSla" ? 2 : 0);
     this.coffeeLeft = this.coffeeCapacity;
     this.coffeeTimeLeft = 0;
     this.scannerCooldown = 0;
-    this.scannerMax = this.hasUpgrade("scanner") ? 3.5 : 8;
+    this.scannerMax = this.hasUpgrade("scanner") ? 2 : 4;
     this.prShieldUsed = false;
     this.activeEvent = null;
     this.eventsFired = 0;
-    this.nextEventAt = day === 1 ? 5 : day === 5 ? 3 : 4;
+    this.auditMistakes = 0;
+    this.manualScansThisDay = 0;
+    this.nextEventAt = day === 1 && this.mode === "career" ? 5 : day >= 5 ? 3 : 4;
     this.transitionTimer = 0;
     this.feedback = null;
     this.feedbackTime = 0;
     this.pausedByBlur = false;
     this.phase = "playing";
 
-    if (day === 1) {
+    if (this.mode === "endless" && day >= 5) this.unlockAchievement("endless_5");
+
+    if (this.mode === "career" && day === 1) {
       for (const id of TUTORIAL_IDS) {
         const template = SCENARIOS.find((s) => s.id === id);
         if (template) this.queue.push(this.makeInstance(template));
@@ -198,9 +364,16 @@ export class TrustGameModel {
     if (this.activeEvent) {
       this.activeEvent.timeLeft -= dt;
       if (this.activeEvent.timeLeft <= 0) {
+        const endedId = this.activeEvent.def.id;
         const ended = this.activeEvent.def.shortTitle;
         this.activeEvent = null;
-        this.pushManager("Система", "Уведомление смены", `Событие «${ended}» закончилось. Вы можете снова дышать обычным корпоративным воздухом.`, "neutral");
+        if (endedId === "audit_flash" && this.auditMistakes === 0) {
+          this.score += 500;
+          this.unlockAchievement("audit_survivor");
+          this.pushManager("Система", "Результат аудита", `«${ended}» пройден без единой ошибки! Премия +500 очков начислена.`, "good");
+        } else {
+          this.pushManager("Система", "Уведомление смены", `Событие «${ended}» закончилось. Вы можете снова дышать обычным корпоративным воздухом.`, "neutral");
+        }
         this.emit();
       }
     }
@@ -240,7 +413,7 @@ export class TrustGameModel {
       return;
     }
 
-    if (this.processedInDay >= DAYS[this.day - 1].quota) {
+    if (this.processedInDay >= this.getDayCfg().quota) {
       this.finishDay();
       return;
     }
@@ -255,8 +428,8 @@ export class TrustGameModel {
     if (this.phase !== "playing" || !this.current || this.transitionTimer > 0) return;
     const c = this.current;
 
-    // First three tickets are a forgiving playable tutorial: wrong stamp keeps the case and reveals context.
-    if (this.day === 1 && this.processedInDay < 3 && action !== c.action) {
+    // Forgiving tutorial in Career only.
+    if (this.mode === "career" && this.day === 1 && this.processedInDay < 3 && action !== c.action) {
       c.contextRevealed = true;
       c.slaLeft = Math.max(c.slaLeft, 11);
       this.streak = 0;
@@ -292,6 +465,15 @@ export class TrustGameModel {
     let correct = !timedOut && action === c.action;
 
     const salesPressure = this.activeEvent?.def.id === "sales_pressure";
+    const auditFlash = this.activeEvent?.def.id === "audit_flash";
+    const viralSpike = this.activeEvent?.def.id === "viral_spike";
+    let pactNote = "";
+
+    if (!timedOut && action === "remove" && c.sponsor && this.pact === "salesFriend" && !this.pactBroken) {
+      this.pactBroken = true;
+      pactNote = " Пакт «Друг продаж» сгорел: ты снял рекламу!";
+      this.pushManager("Дэн · Growth", "Охотник за рекламой", "Пакт «Друг продаж» аннулирован! Надбавка ×1.5 к очкам сгорела — теперь модерируешь как все смертные.", "bad");
+    }
 
     if (correct && action) {
       this.streak += 1;
@@ -301,7 +483,9 @@ export class TrustGameModel {
       const speedRatio = Math.max(0, Math.min(1, c.slaLeft / c.slaTotal));
       let points = (90 + Math.round(speedRatio * 50)) * multiplier;
       if (this.activeEvent?.def.id === "prime_time") points *= 1.5;
+      if (viralSpike) points *= 2;
       if (this.hasUpgrade("speedBonus")) points *= 1.25;
+      points *= this.pactMultiplier;
       points = Math.round(points);
       this.score += points;
       this.correctCount += 1;
@@ -331,7 +515,8 @@ export class TrustGameModel {
         let penalty = salesPressure ? 16 : 8;
         if (this.hasUpgrade("adShield")) penalty = Math.ceil(penalty * 0.25);
         deltas.revenue = (deltas.revenue ?? 0) - penalty;
-        detail += " Пост спонсора снят по правилам, но отдел продаж уже нажимает кнопку «паника».";
+        detail += " Пост спонсора снят по правилам, но отдел продаж уже нажимает кнопку «паника»";
+        detail += ".";
         this.pushManager(...this.quip(MANAGER_QUIPS.sponsorRemove), "bad");
       } else if (c.sponsor && action === "keep") {
         deltas.revenue += 5;
@@ -339,6 +524,8 @@ export class TrustGameModel {
 
       title = pick(this.rng, GOOD_TITLES);
       detail = `+${points} очков. ${detail}`;
+      if (this.streak === 15) this.unlockAchievement("streak_15");
+      if (this.streak === 30) this.unlockAchievement("streak_30");
       if (action === "escalate" && (c.ruleId === "crisis" || c.ruleId === "legal") && this.rng() < 0.35) {
         this.pushManager(...this.quip(MANAGER_QUIPS.escalations), "corporate");
       }
@@ -350,6 +537,7 @@ export class TrustGameModel {
       this.dayProcessed += 1;
       this.streak = 0;
       kind = "bad";
+      if (auditFlash) this.auditMistakes += 1;
 
       if (timedOut) {
         title = "SLA сгорел — лента решила за вас";
@@ -386,6 +574,18 @@ export class TrustGameModel {
         detail = `Команда Legal потратила два часа на этот штамп. ${c.hint}`;
       }
 
+      if (viralSpike && action === "keep") {
+        deltas.trust -= 4;
+        detail += " Вирусный всплеск разнёс ошибку по всей ленте (−4 Доверия сверху).";
+      }
+
+      if (auditFlash) {
+        for (const key of ["safety", "trust", "revenue"] as const) {
+          if (deltas[key] < 0) deltas[key] = Math.floor(deltas[key] * 1.5);
+        }
+        title = `Аудит фиксирует промах: ${title}`;
+      }
+
       if (this.hasUpgrade("prShield") && !this.prShieldUsed) {
         this.prShieldUsed = true;
         this.streak = prevStreak;
@@ -406,10 +606,10 @@ export class TrustGameModel {
       this.totalDecisions += 1;
       this.dayProcessed += 1;
     }
-    if (action) {
-      this.actionCounts[action] += 1;
-    }
+    // Balance upcoming queue by the true case action (not player clicks) so Daily seeds stay identical for everyone.
+    this.actionCounts[c.action] += 1;
 
+    detail += pactNote;
     this.applyDeltas(deltas);
     this.feedback = {
       id: this.feedbackCounter++,
@@ -449,10 +649,18 @@ export class TrustGameModel {
 
   scanContext(): boolean {
     if (this.phase !== "playing" || !this.current || this.transitionTimer > 0) return false;
-    if (this.current.contextRevealed || this.scannerCooldown > 0) return false;
+    if (this.current.contextRevealed || this.scannerCooldown > 0 || this.current.slaLeft <= 0) return false;
     this.current.contextRevealed = true;
-    this.scannerCooldown = this.hasUpgrade("scanner") ? 3.5 : 8;
+    this.current.slaLeft = Math.max(0.5, this.current.slaLeft - this.scanSlaCost);
+    this.scannerCooldown = this.hasUpgrade("scanner") ? 2 : 4;
     this.scannerMax = this.scannerCooldown;
+    this.manualScansThisDay += 1;
+
+    if (this.pact === "zeroScan" && !this.pactBroken) {
+      this.pactBroken = true;
+      this.pushManager("Кларк · Внутренний аудит", "Отслеживание нажатий", "Пакт «Интуиция стажёра» сгорел: ручной скан зафиксирован системой. Надбавка ×1.4 аннулирована, контекст всё же открыт.", "bad");
+    }
+
     this.onEffect({ type: "scan" });
     this.emit();
     return true;
@@ -517,16 +725,23 @@ export class TrustGameModel {
     this.startDay(this.day + 1);
   }
 
+  skipUpgrade(): void {
+    if (this.phase !== "dayEnd" || this.upgradeChoices.length > 0) return;
+    this.onEffect({ type: "ui" });
+    this.startDay(this.day + 1);
+  }
+
   private finishDay(): void {
+    const cfg = this.getDayCfg();
     this.current = null;
     this.activeEvent = null;
     this.coffeeTimeLeft = 0;
     const avg = (this.metrics.safety + this.metrics.trust + this.metrics.revenue) / 3;
-    const bonusScore = Math.round(avg * 4 + (this.dayCorrect * 30));
+    const bonusScore = Math.round(avg * 4 + this.dayCorrect * 30 + (this.mode === "endless" ? this.day * 40 : 0));
     this.score += bonusScore;
     this.dayStats = {
       day: this.day,
-      title: DAYS[this.day - 1].title,
+      title: cfg.title,
       processed: this.dayProcessed,
       correct: this.dayCorrect,
       accuracy: this.dayProcessed ? Math.round((this.dayCorrect / this.dayProcessed) * 100) : 100,
@@ -534,9 +749,18 @@ export class TrustGameModel {
       bonusScore,
     };
 
-    if (this.day >= DAYS.length) {
+    if (this.mode === "career") this.unlockAchievement("first_shift");
+    if (this.dayProcessed >= 10 && this.dayCorrect === this.dayProcessed) this.unlockAchievement("perfect_day");
+    if (this.dayProcessed >= 10 && this.manualScansThisDay === 0) this.unlockAchievement("scanner_miser");
+
+    if ((this.mode === "career" && this.day >= DAYS.length) || this.mode === "daily") {
+      if (this.mode === "daily") this.unlockAchievement("daily_clear");
       this.finishRun(true);
       return;
+    }
+
+    if (this.mode === "endless") {
+      this.applyDeltas({ safety: 8, trust: 8, revenue: 8 });
     }
 
     this.phase = "dayEnd";
@@ -556,6 +780,10 @@ export class TrustGameModel {
     let reason = "";
     let quote = "«Мы высоко ценим твой вклад, поэтому выслали тебе мерч с логотипом на 10% меньше.»";
 
+    if (this.pact !== "none" && !this.pactBroken && this.totalDecisions >= 15) {
+      this.unlockAchievement("pact_fulfilled");
+    }
+
     if (victory) {
       if (accuracy >= 90 && Math.min(this.metrics.safety, this.metrics.trust, this.metrics.revenue) >= 50) {
         rankTitle = "Легенда Trust & Safety";
@@ -567,22 +795,41 @@ export class TrustGameModel {
         rankTitle = "Мастер выживания в SLA";
         quote = "«Как именно это сработало, мы не поняли, но графики закрылись зелёным. Ты принят на бессрочную стажировку руководителя.»";
       }
-      reason = `Все 5 смен пройдены. Правильных решений: ${accuracy}%, лучшее комбо: ${this.bestStreak}.`;
+
+      if (this.mode === "daily") {
+        title = `Кейс дня ${this.dailyKey} закрыт!`;
+        reason = `Пройдено 18 общих кейсов. Точность ${accuracy}%, лучшее комбо ${this.bestStreak}. Брось друзьям тот же сид — пусть попробуют побить!`;
+      } else {
+        reason = `Все 5 смен пройдены. Правильных решений: ${accuracy}%, лучшее комбо: ${this.bestStreak}.`;
+        this.unlockAchievement("career_win");
+      }
+
+      if (this.mode === "daily" && accuracy === 100) {
+        this.score += 1500;
+        reason += " Идеальная точность: премия +1500 очков!";
+      }
+
+      if (this.pact !== "none" && !this.pactBroken) {
+        const pactBonus = Math.round(1200 * PACT_MULTIPLIERS[this.pact]);
+        this.score += pactBonus;
+        const pTitle = PACTS.find((p) => p.id === this.pact)?.title ?? "Пакт";
+        reason += ` Пакт «${pTitle}» не сгорел до конца: +${pactBonus} очков!`;
+      }
       this.phase = "victory";
     } else {
       this.phase = "gameover";
       if (cause === "safety") {
         rankTitle = "Основатель пожара";
         title = "Безопасность платформы — 0";
-        reason = "В рекомендации улетело слишком много опасного контента. Отдел кризисного PR уехал на учения в другой часовой пояс.";
+        reason = `В рекомендации улетело слишком много опасного контента. Достигнут ${this.mode === "endless" ? `уровень ${this.day}` : `день ${this.day}`}, переработано ${this.totalDecisions} кейсов.`;
       } else if (cause === "trust") {
         rankTitle = "Сборщик петиций против себя";
         title = "Доверие пользователей — 0";
-        reason = "Слишком много невинных постов и мемов с котами стали трофеями модерации. Пользователи ушли на платформу с крошечным кабачком в логотипе.";
+        reason = `Слишком много невинных постов стали трофеями модерации. Достигнут ${this.mode === "endless" ? `уровень ${this.day}` : `день ${this.day}`}, переработано ${this.totalDecisions} кейсов.`;
       } else {
         rankTitle = "Враг квартального бюджета";
         title = "Выручка — 0";
-        reason = "Казна осушена расходами на бесконечные эскалации и гнев рекламодателей. Финансовый директор вычеркнул ваш отдел маркером.";
+        reason = `Казна осушена расходами на эскалации и гнев рекламодателей. Достигнут ${this.mode === "endless" ? `уровень ${this.day}` : `день ${this.day}`}, переработано ${this.totalDecisions} кейсов.`;
       }
     }
 
@@ -596,23 +843,35 @@ export class TrustGameModel {
     this.emit();
   }
 
+  private unlockAchievement(id: string): boolean {
+    if (this.unlockedIds.includes(id)) return false;
+    const def = ACHIEVEMENTS.find((a) => a.id === id);
+    if (!def) return false;
+    this.unlockedIds.push(id);
+    this.unlockedThisRunIds.push(id);
+    storage.set("achievements", this.unlockedIds);
+    this.pushManager(`Награда: ${def.title}`, "Новое достижение MegaCore", `${def.description}. Медаль сохранена в твоём браузере навсегда.`, "good");
+    return true;
+  }
+
   private maybeTriggerEvent(): void {
-    if (this.activeEvent || this.eventsFired >= (this.day === 5 ? 2 : 1)) return;
+    const maxEvents = this.mode === "endless" ? (this.day >= 3 ? 3 : 2) : this.day >= 5 || this.mode === "daily" ? 2 : 1;
+    if (this.activeEvent || this.eventsFired >= maxEvents) return;
     if (this.processedInDay < this.nextEventAt) return;
-    if (this.processedInDay >= DAYS[this.day - 1].quota - 1) return;
+    if (this.processedInDay >= this.getDayCfg().quota - 1) return;
 
     let type: EventType;
-    if (this.day === 1) type = "sales_pressure";
+    if (this.mode === "career" && this.day === 1) type = "sales_pressure";
     else {
-      const pool: EventType[] = ["ai_glitch", "sales_pressure", "prime_time"];
-      type = pick(this.rng, pool);
+      const pool: EventType[] = ["ai_glitch", "sales_pressure", "prime_time", "audit_flash", "viral_spike"];
+      type = pick(this.caseRng, pool);
     }
     const def = CORPORATE_EVENTS[type];
     this.activeEvent = { def, timeLeft: def.duration };
     this.eventsFired += 1;
-    this.nextEventAt = 8;
+    this.nextEventAt = 9;
+    this.auditMistakes = 0;
 
-    // Refresh the AI recommendation on the currently open case if a glitch starts mid-ticket.
     if (type === "ai_glitch" && this.current) {
       this.applyAiAdvice(this.current, true);
     }
@@ -624,13 +883,13 @@ export class TrustGameModel {
 
   private ensureQueue(): void {
     while (this.queue.length < 5) {
-      const template = this.pickTemplate();
-      this.queue.push(this.makeInstance(template));
+      const { template, target } = this.pickTemplate();
+      this.queue.push(this.makeInstance(template, target));
     }
   }
 
-  private pickTemplate(): ScenarioTemplate {
-    const cfg = DAYS[this.day - 1];
+  private pickTemplate(): { template: ScenarioTemplate; target: Decision } {
+    const cfg = this.getDayCfg();
     let pool = SCENARIOS.filter((s) => cfg.ruleIds.includes(s.ruleId));
     const fresh = pool.filter((s) => !this.recentTemplateIds.includes(s.id));
     if (fresh.length >= 6) pool = fresh;
@@ -640,7 +899,7 @@ export class TrustGameModel {
       (acc, a) => acc + actionWeights[a] / (1 + this.actionCounts[a]),
       0,
     );
-    let roll = this.rng() * totalWeight;
+    let roll = this.caseRng() * totalWeight;
     let target: Decision = "keep";
     for (const a of ["keep", "remove", "escalate"] as Decision[]) {
       roll -= actionWeights[a] / (1 + this.actionCounts[a]);
@@ -650,22 +909,25 @@ export class TrustGameModel {
       }
     }
 
-    let candidates = pool.filter((s) => s.action === target);
+    const supportsAction = (s: ScenarioTemplate, a: Decision) =>
+      s.variants?.length ? s.variants.some((v) => v.action === a) : s.action === a;
+
+    let candidates = pool.filter((s) => supportsAction(s, target));
     if (this.current && candidates.length > 2) {
       const notSameRule = candidates.filter((s) => s.ruleId !== this.current!.ruleId);
       if (notSameRule.length) candidates = notSameRule;
     }
     if (!candidates.length) candidates = pool;
-    const chosen = pick(this.rng, candidates);
-    this.recentTemplateIds.push(chosen.id);
-    if (this.recentTemplateIds.length > 10) this.recentTemplateIds.shift();
-    return chosen;
+    const template = pick(this.caseRng, candidates);
+    this.recentTemplateIds.push(template.id);
+    if (this.recentTemplateIds.length > 12) this.recentTemplateIds.shift();
+    return { template, target };
   }
 
-  private makeInstance(t: ScenarioTemplate): CaseInstance {
-    const cfg = DAYS[this.day - 1];
+  private makeInstance(t: ScenarioTemplate, preferredAction?: Decision): CaseInstance {
+    const cfg = this.getDayCfg();
     const spawnIndex = this.spawnIndexInDay;
-    const authorObj = pick(this.rng, AUTHORS);
+    const authorObj = pick(this.caseRng, AUTHORS);
     const name = t.author ?? authorObj.name;
     const handle = t.author
       ? `@${t.author.toLowerCase().replace(/[^a-zа-яё0-9]+/gi, "_").slice(0, 18)}`
@@ -673,13 +935,36 @@ export class TrustGameModel {
     const words = name.split(/\s+/).filter(Boolean);
     const initials = ((words[0]?.[0] ?? "М") + (words[1]?.[0] ?? words[0]?.[1] ?? "К")).toUpperCase();
 
-    const isEarlyTutorial = this.day === 1 && this.queue.length < 3 && this.dayProcessed < 3;
-    const sponsor = !isEarlyTutorial && Boolean(t.sponsorOk) && t.action !== "escalate" && this.rng() < 0.23;
-    const verified = !isEarlyTutorial && this.rng() < 0.2;
-    const appeal = this.day >= 3 && this.rng() < 0.16;
-    const slaTotal = (isEarlyTutorial ? 20 : cfg.slaSeconds) + (this.hasUpgrade("speedBonus") ? 2 : 0);
+    const isEarlyTutorial = this.mode === "career" && this.day === 1 && this.queue.length < 3 && this.dayProcessed < 3;
 
-    const viewsNum = randInt(this.rng, 14, 960) / 10;
+    let action = t.action;
+    let contextText = t.context;
+    let hintText = t.hint;
+    let aiTrapText = t.aiTrap ?? "Модель нашла страшное слово и не стала читать остальное предложение.";
+    let severe = t.severe ?? 18;
+
+    if (t.variants?.length) {
+      const matching = preferredAction ? t.variants.filter((v) => v.action === preferredAction) : t.variants;
+      const variant = pick(this.caseRng, matching.length ? matching : t.variants);
+      action = variant.action;
+      contextText = variant.context;
+      hintText = variant.hint;
+      aiTrapText = variant.aiTrap ?? aiTrapText;
+      severe = variant.severe ?? severe;
+    }
+
+    const adFriendlyRule = t.ruleId === "clean" || t.ruleId === "context" || t.ruleId === "satire" || t.ruleId === "copyright";
+    const sponsorAllowed = t.sponsorOk || (this.pact === "salesFriend" && adFriendlyRule);
+    const sponsorChance = this.pact === "salesFriend" ? (t.sponsorOk ? 0.78 : 0.42) : 0.23;
+    const sponsor = !isEarlyTutorial && Boolean(sponsorAllowed) && action !== "escalate" && this.caseRng() < sponsorChance;
+    const verified = !isEarlyTutorial && this.caseRng() < 0.2;
+    const appeal = (this.day >= 3 || this.mode !== "career") && this.caseRng() < 0.16;
+
+    const baseSla = isEarlyTutorial ? 20 : cfg.slaSeconds;
+    const tightFactor = this.pact === "tightSla" ? 0.75 : 1;
+    const slaTotal = Number(((baseSla + (this.hasUpgrade("speedBonus") ? 2 : 0)) * tightFactor).toFixed(2));
+
+    const viewsNum = randInt(this.caseRng, 14, 960) / 10;
     const views = `${viewsNum.toFixed(1).replace(".", ",")} тыс. просмотров`;
 
     const c: CaseInstance = {
@@ -687,27 +972,29 @@ export class TrustGameModel {
       templateId: t.id,
       day: this.day,
       ruleId: t.ruleId,
-      action: t.action,
+      action,
       categoryLabel: t.categoryLabel,
-      text: t.text,
-      context: t.context,
-      hint: t.hint,
+      text: fillTokens(t.text, this.caseRng),
+      context: fillTokens(contextText, this.caseRng),
+      hint: fillTokens(hintText, this.caseRng),
       authorName: name,
       handle,
       initials,
-      avatarHue: randInt(this.rng, 0, 359),
+      avatarHue: randInt(this.caseRng, 0, 359),
       views,
       sponsor,
       verified,
       appeal,
-      severe: t.severe ?? 18,
-      aiAction: t.action,
+      severe,
+      aiAction: action,
       aiConfidence: 90,
       aiReason: "",
-      aiTrap: t.aiTrap ?? "Модель нашла страшное слово и не стала читать остальное предложение.",
+      aiTrap: fillTokens(aiTrapText, this.caseRng),
       contextRevealed: Boolean(this.hasUpgrade("autoHint") && spawnIndex < 3),
       slaTotal,
       slaLeft: slaTotal,
+      variantIndex: randInt(this.caseRng, 0, 2),
+      metaTag: pick(this.caseRng, META_TAGS),
     };
 
     this.spawnIndexInDay += 1;
@@ -716,14 +1003,15 @@ export class TrustGameModel {
   }
 
   private applyAiAdvice(c: CaseInstance, forceGlitch: boolean, isEarlyTutorial = false): void {
-    const cfg = DAYS[this.day - 1];
+    const cfg = this.getDayCfg();
+    const rng = this.caseRng;
     const glitch = forceGlitch || this.activeEvent?.def.id === "ai_glitch";
     const salesPressure = this.activeEvent?.def.id === "sales_pressure";
     let correctAi: boolean;
 
     if (glitch) {
-      c.aiAction = pick(this.rng, OTHER_ACTIONS[c.action]);
-      c.aiConfidence = randInt(this.rng, 91, 99);
+      c.aiAction = pick(rng, OTHER_ACTIONS[c.action]);
+      c.aiConfidence = randInt(rng, 91, 99);
       c.aiReason = "Обновлённая нейросеть видит скрытый смысл в букве «о». Не перечь алгоритму.";
       return;
     }
@@ -732,12 +1020,12 @@ export class TrustGameModel {
     if (c.appeal) accuracy -= 0.1;
     if (c.ruleId === "satire" || c.templateId.includes("critique") || c.ruleId === "context") accuracy -= 0.05;
 
-    const sponsorBias = c.sponsor && c.action !== "keep" && this.rng() < (salesPressure ? 0.88 : 0.5);
-    correctAi = !sponsorBias && this.rng() < accuracy;
+    const sponsorBias = c.sponsor && c.action !== "keep" && rng() < (salesPressure ? 0.88 : 0.5);
+    correctAi = !sponsorBias && rng() < accuracy;
 
     if (correctAi) {
       c.aiAction = c.action;
-      c.aiConfidence = randInt(this.rng, 85, 99);
+      c.aiConfidence = randInt(rng, 85, 99);
       c.aiReason =
         c.aiAction === "remove"
           ? "Найдены токсичные маркеры в первом предложении. Уверенность премиум-класса."
@@ -746,8 +1034,8 @@ export class TrustGameModel {
             : "Обнаружены признаки срочного кейса, рекомендую кризисную/правовую группу.";
     } else {
       if (sponsorBias) c.aiAction = "keep";
-      else c.aiAction = pick(this.rng, OTHER_ACTIONS[c.action]);
-      c.aiConfidence = c.ruleId === "satire" || c.templateId.includes("critique") || c.appeal ? randInt(this.rng, 94, 99) : randInt(this.rng, 78, 97);
+      else c.aiAction = pick(rng, OTHER_ACTIONS[c.action]);
+      c.aiConfidence = c.ruleId === "satire" || c.templateId.includes("critique") || c.appeal ? randInt(rng, 94, 99) : randInt(rng, 78, 97);
       c.aiReason = sponsorBias
         ? "У поста рекламный контракт MegaCore — вероятность полезности автоматически повышена!"
         : c.appeal && c.aiAction !== "keep"
@@ -786,15 +1074,26 @@ export class TrustGameModel {
   }
 
   getSnapshot(): GameSnapshot {
-    const cfg = DAYS[this.day - 1];
+    const cfg = this.getDayCfg();
     const policyRules: RuleDef[] = cfg.ruleIds.map((id) => RULES[id]).filter(Boolean);
-    const nextCfg = this.day < DAYS.length ? DAYS[this.day] : null;
+    const nextCfg = this.mode === "career" ? (this.day < DAYS.length ? DAYS[this.day] : null) : this.getDayCfg(this.day + 1);
     const tutorialTip =
-      this.phase === "playing" && this.day === 1 && this.processedInDay < 3 ? TUTORIAL_TIPS[this.processedInDay] : null;
+      this.mode === "career" && this.phase === "playing" && this.day === 1 && this.processedInDay < 3
+        ? TUTORIAL_TIPS[this.processedInDay]
+        : null;
 
     return {
       phase: this.phase,
       returnPhase: this.returnPhase,
+      mode: this.mode,
+      modeLabel: this.modeLabel,
+      pact: this.pact,
+      pactBroken: this.pactBroken,
+      pactMultiplier: this.pactMultiplier,
+      scanSlaCost: this.scanSlaCost,
+      dailyKey: this.dailyKey,
+      achievements: ACHIEVEMENTS.filter((a) => this.unlockedIds.includes(a.id)),
+      unlockedThisRun: ACHIEVEMENTS.filter((a) => this.unlockedThisRunIds.includes(a.id)),
       day: this.day,
       dayTitle: cfg.title,
       daySubtitle: cfg.subtitle,
@@ -808,8 +1107,8 @@ export class TrustGameModel {
       multiplier: this.multiplierFor(this.streak),
       correctCount: this.correctCount,
       totalDecisions: this.totalDecisions,
-      current: this.current,
-      nextCases: this.queue.slice(0, 3),
+      current: this.current ? { ...this.current } : null,
+      nextCases: this.queue.slice(0, 3).map((q) => ({ ...q })),
       policyRules,
       tutorialTip,
       feedback: this.feedback,
