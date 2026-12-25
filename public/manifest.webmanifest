@@ -1,0 +1,13 @@
+{
+  "name": "T&S PANIC — Бан за баном",
+  "short_name": "T&S PANIC",
+  "description": "Сатирическая аркада про Trust & Safety в Big Tech.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#101923",
+  "theme_color": "#101923",
+  "lang": "ru",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

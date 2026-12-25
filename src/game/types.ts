@@ -1,0 +1,222 @@
+export type Decision = "keep" | "remove" | "escalate";
+
+export type Phase = "title" | "playing" | "paused" | "manual" | "dayEnd" | "victory" | "gameover";
+
+export type MetricKey = "safety" | "trust" | "revenue";
+
+export interface Metrics {
+  safety: number;
+  trust: number;
+  revenue: number;
+}
+
+export type RuleId =
+  | "scam"
+  | "clean"
+  | "crisis"
+  | "danger"
+  | "context"
+  | "privacy"
+  | "legal"
+  | "satire"
+  | "health"
+  | "copyright";
+
+export interface RuleDef {
+  id: RuleId;
+  day: number;
+  title: string;
+  shortRule: string;
+  fullRule: string;
+  example: string;
+  action: Decision | "mixed";
+  tone: "red" | "green" | "amber" | "blue";
+  icon: string;
+}
+
+export interface ScenarioTemplate {
+  id: string;
+  ruleId: RuleId;
+  action: Decision;
+  categoryLabel: string;
+  text: string;
+  context: string;
+  hint: string;
+  author?: string;
+  severe?: number;
+  sponsorOk?: boolean;
+  aiTrap?: string;
+}
+
+export interface CaseInstance {
+  uid: number;
+  templateId: string;
+  day: number;
+  ruleId: RuleId;
+  action: Decision;
+  categoryLabel: string;
+  text: string;
+  context: string;
+  hint: string;
+  authorName: string;
+  handle: string;
+  initials: string;
+  avatarHue: number;
+  views: string;
+  sponsor: boolean;
+  verified: boolean;
+  appeal: boolean;
+  severe: number;
+  aiAction: Decision;
+  aiConfidence: number;
+  aiReason: string;
+  aiTrap: string;
+  contextRevealed: boolean;
+  slaTotal: number;
+  slaLeft: number;
+}
+
+export type EventType = "ai_glitch" | "sales_pressure" | "prime_time";
+
+export interface CorporateEventDef {
+  id: EventType;
+  title: string;
+  shortTitle: string;
+  description: string;
+  duration: number;
+  icon: string;
+}
+
+export type UpgradeId =
+  | "scanner"
+  | "coffee"
+  | "prShield"
+  | "autoHint"
+  | "legalBuff"
+  | "adShield"
+  | "hrCharm"
+  | "speedBonus";
+
+export interface UpgradeDef {
+  id: UpgradeId;
+  title: string;
+  description: string;
+  tag: string;
+  icon: string;
+}
+
+export interface Feedback {
+  id: number;
+  kind: "good" | "bad" | "neutral";
+  title: string;
+  detail: string;
+  deltas: Partial<Metrics>;
+  stamp: Decision | "timeout";
+}
+
+export interface ManagerMessage {
+  id: number;
+  from: string;
+  role: string;
+  text: string;
+  tone: "neutral" | "good" | "bad" | "corporate";
+}
+
+export interface DayStats {
+  day: number;
+  title: string;
+  processed: number;
+  correct: number;
+  accuracy: number;
+  bestStreak: number;
+  bonusScore: number;
+}
+
+export interface EndInfo {
+  victory: boolean;
+  title: string;
+  rankTitle: string;
+  reason: string;
+  quote: string;
+}
+
+export interface GameSnapshot {
+  phase: Phase;
+  returnPhase: "title" | "playing" | "paused";
+  day: number;
+  dayTitle: string;
+  daySubtitle: string;
+  quota: number;
+  processed: number;
+  metrics: Metrics;
+  score: number;
+  bestScore: number;
+  streak: number;
+  bestStreak: number;
+  multiplier: number;
+  correctCount: number;
+  totalDecisions: number;
+  current: CaseInstance | null;
+  nextCases: CaseInstance[];
+  policyRules: RuleDef[];
+  tutorialTip: string | null;
+  feedback: Feedback | null;
+  managerChat: ManagerMessage[];
+  activeEvent: { id: EventType; title: string; shortTitle: string; description: string; icon: string } | null;
+  coffeeLeft: number;
+  coffeeCapacity: number;
+  ownedUpgrades: UpgradeId[];
+  ownedUpgradeDetails: UpgradeDef[];
+  upgradeChoices: UpgradeDef[];
+  dayStats: DayStats | null;
+  nextDayPreview: { day: number; title: string; subtitle: string; memo: string; newRules: RuleDef[] } | null;
+  endInfo: EndInfo | null;
+  prShieldReady: boolean;
+  muted: boolean;
+  runId: number;
+  pausedByBlur: boolean;
+}
+
+export interface Telemetry {
+  phase: Phase;
+  slaRatio: number;
+  slaLeft: number;
+  scannerCooldown: number;
+  scannerRatio: number;
+  coffeeActive: boolean;
+  coffeeTimeLeft: number;
+  eventTimeLeft: number;
+  eventRatio: number;
+}
+
+export type GameEffectType =
+  | "decision"
+  | "wrong"
+  | "tutorialRetry"
+  | "scan"
+  | "coffee"
+  | "event"
+  | "dayEnd"
+  | "victory"
+  | "gameover"
+  | "start"
+  | "tick"
+  | "ui";
+
+export interface GameEffect {
+  type: GameEffectType;
+  decision?: Decision;
+  correct?: boolean;
+}
+
+export const ACTION_LABELS: Record<Decision, string> = {
+  keep: "Оставить",
+  remove: "Удалить",
+  escalate: "Эскалация",
+};
+
+export const ACTION_STAMPS: Record<Decision, string> = {
+  keep: "ОДОБРЕНО",
+  remove: "УДАЛЕНО",
+  escalate: "В ЭСКАЛАЦИЮ",
+};

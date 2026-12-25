@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <rect width="192" height="192" rx="44" fill="#111923"/>
+  <path d="M96 26 158 50v48c0 38-26 58-62 72C60 156 34 136 34 98V50z" fill="#1b2d3a" stroke="#53e6a5" stroke-width="8"/>
+  <g transform="rotate(-12 96 98)">
+    <rect x="48" y="62" width="96" height="70" rx="12" fill="#f5ecd8"/>
+    <rect x="48" y="62" width="96" height="18" rx="8" fill="#ff5f64"/>
+    <text x="96" y="113" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-size="34" fill="#111923">БАН!</text>
+  </g>
+  <circle cx="148" cy="44" r="14" fill="#ffc857"/>
+</svg>
