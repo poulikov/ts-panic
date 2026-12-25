@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TrustGameModel } from "./model";
 import { DAYS } from "./rules";
+import { ALL_SCENARIOS as SCENARIOS } from "./scenarios-v2";
 import type { Decision } from "./types";
 
 function makeModel(seed = 12345) {
@@ -60,21 +61,32 @@ describe("TrustGameModel", () => {
     expect(model.dayProcessed).toBe(1);
   });
 
-  it("enforces scanner cooldown and scanner upgrade speed", () => {
+  it("charges scanner in SLA seconds with cooldown and cheaper upgrade", () => {
     const { model } = makeModel();
     finishTutorial(model);
+    const slaBefore = model.current!.slaLeft;
     expect(model.scanContext()).toBe(true);
     expect(model.current!.contextRevealed).toBe(true);
-    expect(model.scannerCooldown).toBeCloseTo(8, 3);
+    expect(slaBefore - model.current!.slaLeft).toBeCloseTo(3.5, 3);
+    expect(model.scannerCooldown).toBeCloseTo(4, 3);
+
+    // Scan never insta-kills a nearly expired card.
+    model.scannerCooldown = 0;
+    model.current!.contextRevealed = false;
+    model.current!.slaLeft = 1.2;
+    model.scanContext();
+    expect(model.current!.slaLeft).toBeGreaterThanOrEqual(0.5);
 
     solveCurrent(model);
-    expect(model.scannerCooldown).toBeGreaterThan(6);
+    expect(model.scannerCooldown).toBeGreaterThan(3);
     expect(model.scanContext()).toBe(false);
 
     model.ownedUpgrades.push("scanner");
     model.scannerCooldown = 0;
+    const slaBeforeUpgrade = model.current!.slaLeft;
     expect(model.scanContext()).toBe(true);
-    expect(model.scannerCooldown).toBeCloseTo(3.5, 3);
+    expect(slaBeforeUpgrade - model.current!.slaLeft).toBeCloseTo(1.5, 3);
+    expect(model.scannerCooldown).toBeCloseTo(2, 3);
   });
 
   it("coffee slows down SLA drain and consumes cups", () => {
@@ -172,5 +184,127 @@ describe("TrustGameModel", () => {
     expect(model.phase).toBe("victory");
     expect(model.endInfo?.victory).toBe(true);
     expect(model.endInfo?.reason).toContain("Все 5 смен");
+  });
+
+  it("endless mode has no tutorial, progresses through breaks and ramps difficulty", () => {
+    const model = new TrustGameModel({ onState: () => undefined, onEffect: () => undefined });
+    model.startRun(555, "endless", "none");
+    expect(model.phase).toBe("playing");
+    expect(model.getSnapshot().tutorialTip).toBeNull();
+    expect(model.getDayCfg().quota).toBe(12);
+
+    model.metrics.safety = 60;
+    while (model.phase === "playing") solveCurrent(model);
+    expect(model.phase).toBe("dayEnd");
+    expect(model.metrics.safety).toBeGreaterThan(60); // break heals metrics
+    expect(model.upgradeChoices.length).toBe(3);
+
+    const firstSla = model.getDayCfg(1).slaSeconds;
+    model.chooseUpgrade(model.upgradeChoices[0].id);
+    expect(model.day).toBe(2);
+    expect(model.phase).toBe("playing");
+    expect(model.getDayCfg(3).slaSeconds).toBeLessThan(firstSla);
+    expect(model.getDayCfg(10).slaSeconds).toBeGreaterThanOrEqual(6);
+  });
+
+  it("daily case uses one shared deterministic sequence regardless of player choices", () => {
+    const a = new TrustGameModel({ onState: () => undefined, onEffect: () => undefined });
+    const b = new TrustGameModel({ onState: () => undefined, onEffect: () => undefined });
+    a.startRun(undefined, "daily", "none");
+    b.startRun(undefined, "daily", "none");
+    expect(a.dailyKey).toBe(b.dailyKey);
+
+    const seqA: string[] = [];
+    const seqB: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      b.metrics.safety = 85;
+      b.metrics.trust = 85;
+      b.metrics.revenue = 85;
+      const ca = a.current!;
+      const cb = b.current!;
+      seqA.push(`${ca.templateId}|${ca.action}|${ca.context}|${ca.text}|${ca.aiAction}`);
+      seqB.push(`${cb.templateId}|${cb.action}|${cb.context}|${cb.text}|${cb.aiAction}`);
+      solveCurrent(a);
+      const wrong: Decision = cb.action === "keep" ? "remove" : "keep";
+      b.decide(wrong);
+      step(b, 0.8);
+    }
+    expect(seqA).toEqual(seqB);
+  });
+
+  it("daily case finishes in victory after 18 cases and rewards unbroken pact", () => {
+    const model = new TrustGameModel({ onState: () => undefined, onEffect: () => undefined });
+    model.startRun(undefined, "daily", "zeroScan");
+    expect(model.getDayCfg().quota).toBe(18);
+    let guard = 0;
+    while (model.phase === "playing" && guard++ < 30) solveCurrent(model);
+    expect(model.phase).toBe("victory");
+    expect(model.pactBroken).toBe(false);
+    expect(model.unlockedIds).toContain("daily_clear");
+    expect(model.unlockedIds).toContain("pact_fulfilled");
+    expect(model.endInfo?.reason).toContain("Пакт");
+  });
+
+  it("fork templates produce multiple distinct correct actions for the same text", () => {
+    const forkIds = new Set(SCENARIOS.filter((s) => s.variants?.length).map((s) => s.id));
+    expect(forkIds.size).toBeGreaterThanOrEqual(15);
+    const outcomes = new Map<string, Set<Decision>>();
+    for (let seed = 1; seed <= 12; seed++) {
+      const model = new TrustGameModel({ onState: () => undefined, onEffect: () => undefined });
+      model.startRun(seed * 97, "endless", "none");
+      let guard = 0;
+      while (model.day <= 3 && guard++ < 80) {
+        if (model.phase === "dayEnd") {
+          model.chooseUpgrade(model.upgradeChoices[0].id);
+        } else if (model.phase === "playing") {
+          const c = model.current!;
+          if (forkIds.has(c.templateId)) {
+            if (!outcomes.has(c.templateId)) outcomes.set(c.templateId, new Set());
+            outcomes.get(c.templateId)!.add(c.action);
+          }
+          solveCurrent(model);
+        } else break;
+      }
+    }
+    const multiOutcome = [...outcomes.values()].filter((set) => set.size >= 2).length;
+    expect(multiOutcome).toBeGreaterThanOrEqual(8);
+  });
+
+  it("pacts apply rules: salesFriend breaks on sponsor removal, zeroScan breaks on manual scan, tightSla cuts SLA", () => {
+    const base = new TrustGameModel({ onState: () => undefined, onEffect: () => undefined });
+    base.startRun(99, "endless", "none");
+
+    const sales = new TrustGameModel({ onState: () => undefined, onEffect: () => undefined });
+    sales.startRun(99, "endless", "salesFriend");
+    expect(sales.pactMultiplier).toBe(1.5);
+    sales.current = { ...sales.current!, sponsor: true, action: "remove", severe: 10 };
+    sales.decide("remove");
+    expect(sales.pactBroken).toBe(true);
+    expect(sales.pactMultiplier).toBe(1);
+
+    const scanPact = new TrustGameModel({ onState: () => undefined, onEffect: () => undefined });
+    scanPact.startRun(99, "endless", "zeroScan");
+    expect(scanPact.scanContext()).toBe(true);
+    expect(scanPact.current!.contextRevealed).toBe(true);
+    expect(scanPact.pactBroken).toBe(true);
+
+    const tight = new TrustGameModel({ onState: () => undefined, onEffect: () => undefined });
+    tight.startRun(99, "endless", "tightSla");
+    expect(tight.current!.slaTotal).toBeCloseTo(base.current!.slaTotal * 0.75, 1);
+    expect(tight.coffeeCapacity).toBe(4);
+    expect(tight.coffeeLeft).toBe(4);
+  });
+
+  it("unlocks persistent achievements on streak milestones", () => {
+    const model = new TrustGameModel({ onState: () => undefined, onEffect: () => undefined });
+    model.startRun(321, "endless", "none");
+    for (let i = 0; i < 16; i++) {
+      if (model.phase === "dayEnd") model.chooseUpgrade(model.upgradeChoices[0].id);
+      if (model.phase !== "playing") break;
+      model.metrics.revenue = Math.max(model.metrics.revenue, 60);
+      solveCurrent(model);
+    }
+    expect(model.unlockedIds).toContain("streak_15");
+    expect(model.getSnapshot().achievements.some((a) => a.id === "streak_15")).toBe(true);
   });
 });
