@@ -15,12 +15,16 @@ export interface RunReportInput {
   progress: string; // «день 3/5», «перегрузка 7», «Кейс дня 2026-12-29»
   finalMetrics: { safety: number; trust: number; revenue: number };
   dayStats: { processed: number; correct: number; accuracy: number; bestStreak: number } | null;
-  firedCause?: "safety" | "trust" | "revenue";
+  firedCause?: "safety" | "trust" | "revenue" | "director";
   nickname: string;
   dailyKey?: string;
   rankTitle?: string;
   sponsorsRemoved?: number;
   escalations?: number;
+  /** Аномалии-пасхалки, найденные за ранн (задача 2.2). */
+  anomalies?: number;
+  /** Готовая строка «Статус Клерка» (задача 2.1). */
+  clerkStatus?: string;
 }
 
 export interface RunReport {
@@ -66,6 +70,11 @@ export const FIRING_VERDICTS: Record<NonNullable<RunReportInput["firedCause"]>, 
     "Бухгалтерия классифицировала вашу репутацию как актив с отрицательным сальдо.",
     "Пользователи разучились доверять платформе, вам и, по слухам, самой кофейной гуже.",
   ],
+  director: [
+    "Режим директора активирован: автовсё «Одобрено», а выручка капричала сама.",
+    "Совет директоров нажал на логотип слишком старательно — смена закончилась мемным увольнением.",
+    "Вы стали директором настолько резко, что платформа не успела за штампами.",
+  ],
   revenue: [
     "Выручка — ноль. Бухгалтерия классифицировала вас как «инвестицию в тишину».",
     "Казна пуста, отдел продаж поёт надгробные арии у вашего стола.",
@@ -77,7 +86,7 @@ export const FIRING_VERDICTS: Record<NonNullable<RunReportInput["firedCause"]>, 
 /** Вердикты по стилю игры (приоритетнее исхода, если сработали). */
 function styleVerdicts(input: RunReportInput): string[] {
   const out: string[] = [];
-  const { accuracy, decisions, bestStreak, finalMetrics, sponsorsRemoved = 0, escalations = 0 } = input;
+  const { accuracy, decisions, bestStreak, finalMetrics, sponsorsRemoved = 0, escalations = 0, anomalies = 0 } = input;
   if (decisions >= 10 && accuracy === 100) out.push("Идеальная смена без единой петиции. HR-бот архивировал ваш профиль в «легенды».");
   if (bestStreak >= 15) out.push(`Серия из ${bestStreak} правильных штампов подряд. Клерк-9000 подал на профсоюз ИИ.`);
   if (finalMetrics.revenue <= 25) out.push("Выручка на грани вымирания: Finance уже продал ваш стул на Avito.");
@@ -86,13 +95,15 @@ function styleVerdicts(input: RunReportInput): string[] {
   if (accuracy < 50 && decisions >= 10) out.push("Точность ниже порога выживания стажёра. Legal проверял вашу клавиатуру на отпечатки.");
   if (sponsorsRemoved >= 5) out.push(`Снято спонсорских постов: ${sponsorsRemoved}. Отдел продаж присвоил вам почётное звание «Враг квартации».`);
   if (escalations >= 10) out.push(`Эскалаций: ${escalations}. Legal завёл на вас отдельное дело в трёхнедельную очередь.`);
+  if (anomalies >= 3) out.push(`Аномалий найдено: ${anomalies}. Отдел странного контента включил вас в архив редких находок MegaCore.`);
+  else if (anomalies > 0) out.push(`Аномалий найдено: ${anomalies}. Один странный кейс всё-таки попал в ваши руки.`);
   if (sponsorsRemoved === 0 && escalations === 0 && decisions >= 8 && input.victory) out.push("Ни одной эскалации, ни одного снятого спонсора. Вы модерировали так, что даже Legal заскучал.");
   return out;
 }
 
 /** Строки фактов для отчёта. */
 function factLines(input: RunReportInput): string[] {
-  const { accuracy, decisions, bestStreak, score, dayStats, finalMetrics, sponsorsRemoved = 0, escalations = 0 } = input;
+  const { accuracy, decisions, bestStreak, score, dayStats, finalMetrics, sponsorsRemoved = 0, escalations = 0, anomalies = 0 } = input;
   const lines = [
     `Точность штампов: ${accuracy}% (${decisions} решений)`,
     `Лучшая серия без ошибок: ${bestStreak}`,
@@ -100,6 +111,8 @@ function factLines(input: RunReportInput): string[] {
     `Итоговые шкалы: Безопасность ${finalMetrics.safety} · Доверие ${finalMetrics.trust} · Выручка ${finalMetrics.revenue}`,
     `Снято рекламы: ${sponsorsRemoved} · Эскалаций: ${escalations}`,
   ];
+  if (anomalies > 0) lines.push(`Аномалии: ${anomalies} редких кейсов обработано вручную`);
+  if (input.clerkStatus) lines.push(input.clerkStatus);
   if (dayStats) {
     lines.push(`Последняя смена: ${dayStats.correct}/${dayStats.processed} верно, бонус зачислен`);
   }

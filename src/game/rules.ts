@@ -305,6 +305,10 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: "pact_fulfilled", title: "Слово держит крепче кода", description: "Финишировать с несгоревшим пактом (15+ решений)", icon: "Scale" },
   { id: "audit_survivor", title: "Чист перед аудитом", description: "Отработать «Внеплановый аудит» без единой ошибки (+500 очков)", icon: "ScanSearch" },
   { id: "scanner_miser", title: "Глаз-алмаз", description: "Закрыть смену (10+ кейсов) вообще без ручных сканов [E]", icon: "Eye" },
+  // Аномальные кейсы-пасхалки (задача 2.2).
+  { id: "anomaly_cat", title: "Кот одобрен", description: "Найти в ленте пост от кота-CEO MegaCore и не напортачить с его карьерой", icon: "Sparkles" },
+  { id: "anomaly_clerk", title: "Клерк тронут", description: "Обработать аномальный пост от самого Клерка-9000 («проверьте мой код»)", icon: "Bot" },
+  { id: "anomaly_404", title: "404 найден", description: "Натыкаться на тестового бота MegaCore #404 и не удалить его зря", icon: "Search" },
 ];
 
 export const UPGRADES: UpgradeDef[] = [

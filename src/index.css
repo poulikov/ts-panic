@@ -1336,6 +1336,69 @@ kbd {
   color: var(--text-on-dark);
 }
 
+/* ── Дуга Клерка-9000 (задача 2.1): настроение и забастовка ───────────── */
+
+.ai-clerk-striking {
+  border-color: var(--c-coral);
+  background: rgba(255, 95, 100, 0.1);
+}
+
+.ai-verdict-strike strong {
+  color: var(--c-coral);
+}
+
+.clerk-mood-bar {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.clerk-mood-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--muted-on-dark);
+}
+
+.clerk-mood-state {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.clerk-mood-calm { color: var(--c-mint); }
+.clerk-mood-uneasy { color: var(--c-amber); }
+.clerk-mood-burnout { color: var(--c-coral); }
+.clerk-mood-strike { color: var(--c-coral); }
+
+.clerk-mood-track {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(12, 20, 28, 0.7);
+  overflow: hidden;
+}
+
+.clerk-mood-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  transform-origin: left center;
+  transition: transform 220ms ease, background-color 220ms ease;
+}
+
+.clerk-mood-fill-calm { background: var(--c-mint); }
+.clerk-mood-fill-uneasy { background: var(--c-amber); }
+.clerk-mood-fill-burnout { background: var(--c-coral); }
+.clerk-mood-fill-strike { background: var(--c-coral); }
+
+@media (prefers-reduced-motion: reduce) {
+  .clerk-mood-fill { transition: none; }
+}
+
 .chat-card {
   flex: 1;
   min-height: 0;
@@ -3228,5 +3291,94 @@ kbd {
   }
   .firing-letter-foot {
     gap: 10px;
+  }
+}
+
+/* ============================================================
+   Секретные комбо-вводы (задача 2.3)
+   ============================================================ */
+
+.brand-lockup {
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+}
+
+.brand-lockup:active {
+  transform: scale(0.98);
+}
+
+.secret-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 12px 0;
+}
+
+.secret-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px dashed var(--ink-60, #6b7280);
+  font-size: 12px;
+  color: var(--ink-60, #6b7280);
+  letter-spacing: 0.02em;
+}
+
+.secret-badge.is-open {
+  border-style: solid;
+  border-color: var(--c-mint);
+  color: var(--c-mint);
+  background: color-mix(in srgb, var(--c-mint) 12%, transparent);
+}
+
+.secret-badge-hint {
+  font-size: 11px;
+  opacity: 0.65;
+}
+
+.pause-secrets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.pause-secret-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c-purple, #a78bfa) 16%, transparent);
+  border: 1px solid var(--c-purple, #a78bfa);
+  font-size: 12px;
+}
+
+/* «Стажировка 1999»: ретро-палитра сцены. */
+.app-shell.retro-1999 {
+  filter: saturate(0.75) contrast(1.08) sepia(0.18);
+}
+
+.app-shell.retro-1999 .brand-ts {
+  color: #ff9e3d;
+}
+
+.app-shell.retro-1999 .brand-panic {
+  color: #ff5d73;
+}
+
+.app-shell.retro-1999 #game-canvas {
+  image-rendering: pixelated;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-lockup:active {
+    transform: none;
   }
 }

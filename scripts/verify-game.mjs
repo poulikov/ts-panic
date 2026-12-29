@@ -265,11 +265,46 @@ if (!letterReport.skipped) {
 }
 await page.screenshot({ path: join(SHOTS, "04-gameover-letter.png") });
 
+// 5.5) Secret combos smoke (stage 2.3): konami on title + logo clicks + retro palette.
+const secretReport = await page.evaluate(async () => {
+  const dbg = window.__tsDebug;
+  if (!dbg) return { skipped: "no __tsDebug" };
+  // Konami ↑↑↓↓←→←→BA must open «Стажировка 1999».
+  const retro = dbg.secret("ArrowUp");
+  dbg.secret("ArrowUp");
+  dbg.secret("ArrowDown");
+  dbg.secret("ArrowDown");
+  dbg.secret("ArrowLeft");
+  dbg.secret("ArrowRight");
+  dbg.secret("ArrowLeft");
+  dbg.secret("ArrowRight");
+  const retroB = dbg.secret("KeyB");
+  const retroA = dbg.secret("KeyA");
+  // 10 logo clicks must open «Режим директора».
+  let director = null;
+  for (let i = 0; i < 10; i += 1) director = dbg.logoClick() ?? director;
+  const snap = dbg.snapshot();
+  return {
+    retroOpened: Boolean(snap.secrets?.retro1999),
+    directorOpened: Boolean(snap.secrets?.directorMode),
+    retroEvents: [retro, retroB, retroA].filter(Boolean).length,
+    foundSecrets: snap.secretsFound ?? [],
+    retroClass: document.getElementById("game-root")?.classList.contains("retro-1999") ?? false,
+  };
+});
+
+if (!secretReport.skipped) {
+  if (!secretReport.retroOpened) fail("konami ↑↑↓↓←→←→BA did not open «Стажировка 1999» (secrets.secret feed)");
+  if (!secretReport.directorOpened) fail("10 logo clicks did not open «Режим директора» (secrets.clickLogo)");
+  if (secretReport.foundSecrets.length < 2) fail(`secretsFound did not record unlocks: ${JSON.stringify(secretReport.foundSecrets)}`);
+}
+await page.screenshot({ path: join(SHOTS, "05-secrets.png") });
+
 // 6) Zero console errors
 if (consoleErrors.length) fail(`${consoleErrors.length} console error(s): ${consoleErrors[0]}`);
 
 await browser.close();
 server.close();
 console.log(
-  "VERIFY OK: render/enter/direction/pause/gameover-letter/console all passed; screenshots in verification-shots/",
+  "VERIFY OK: render/enter/direction/pause/gameover-letter/secrets/console all passed; screenshots in verification-shots/",
 );

@@ -1,4 +1,27 @@
 import { mulberry32, pick, randInt, shuffle } from "./rng";
+import {
+  ANOMALY_ACHIEVEMENTS,
+  ANOMALY_CHANCE,
+  ANOMALY_MIN_PROCESSED,
+  ANOMALY_REPORT_LINES,
+  ANOMALY_SCENARIOS,
+} from "./anomalies";
+import {
+  CLERK_ARC,
+  CLERK_ARC_QUIPS,
+  CLERK_MOOD_ICONS,
+  CLERK_MOOD_LABELS,
+  clerkHudLabel,
+  clerkMood,
+  clerkMoodQuip,
+  clerkStatusLine,
+  createClerkState,
+  isStriking,
+  processClerkDecision,
+  type ClerkArcStatus,
+  type ClerkState,
+} from "./clerkArc";
+import { createSecretEngine, createSecretState, loadFoundSecrets, saveFoundSecrets, SECRET_DEFS } from "./secrets";
 import { ACHIEVEMENTS, CORPORATE_EVENTS, DAYS, MANAGER_QUIPS, PACT_MULTIPLIERS, PACTS, RULES, UPGRADES } from "./rules";
 import { AUTHORS } from "./scenarios";
 import { ALL_SCENARIOS as SCENARIOS } from "./scenarios-v2";
@@ -22,6 +45,8 @@ import type {
   Phase,
   RuleDef,
   ScenarioTemplate,
+  SecretId,
+  SecretState,
   Telemetry,
   UpgradeDef,
   UpgradeId,
@@ -76,7 +101,13 @@ const TOKEN_VALUES: Record<string, string[]> = {
   brand: ["MegaCore", "MegaPhone", "MegaCloud", "QuickShop"],
   pct: ["777", "999", "1500", "1000"],
   hours: ["6", "12", "24"],
+  meal: ["борщ", "паста с тушёнкой", "кусок пиццы", "йогурт с гранолой", "чужой ланчбокс"],
 };
+
+/** Токены, которые подставляются вне rng: позывной игрока из storage. */
+function fillDynamic(text: string, callsign: string): string {
+  return text.replace(/\{callsign\}/g, callsign);
+}
 
 function fillTokens(text: string, rng: () => number): string {
   return text.replace(/\{(sum|coin|brand|pct|hours)\}/g, (_m, key: string) => pick(rng, TOKEN_VALUES[key]));
@@ -106,6 +137,11 @@ function clampMetric(value: number): number {
 function normalizeBestScore(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
 }
+
+/** «Режим директора» (задача 2.3): гарантированный мемный конец смены. */
+const DIRECTOR_GAMEOVER_SECONDS = 30;
+/** Выручка, капающая в директорском режиме. */
+const DIRECTOR_REVENUE_DRAIN = 5;
 
 export class TrustGameModel {
   phase: Phase = "title";
@@ -171,12 +207,37 @@ export class TrustGameModel {
   private auditMistakes = 0;
   private manualScansThisDay = 0;
   private actionCounts: Record<Decision, number> = { keep: 0, remove: 0, escalate: 0 };
+  /** Цели спавна по действиям — детерминированная замена player-driven actionCounts. */
+  private spawnCounts: Record<Decision, number> = { keep: 0, remove: 0, escalate: 0 };
+  /**
+   * Отдельный генератор только для спавна кейсов. Спавн больше не читает caseRng,
+   * который зависит от решений игрока: иначе одно неверное решение сдвигало бы
+   * всю дальнейшую ленту и Daily-сид переставал быть одинаковым для всех (2.1/2.2).
+   */
+  private spawnRng: () => number = mulberry32(0);
   private runSponsorsRemoved = 0;
   private runEscalations = 0;
   /** Удалений за текущую смену — счётчик физической комедии сцены (задача 1.3). */
   private dayRemovals = 0;
   private recentTemplateIds: string[] = [];
   private spawnIndexInDay = 0;
+  /** Дуга Клерка-9000: копится за ранн и намеренно вне caseRng (задача 2.1). */
+  private clerk: ClerkState = createClerkState();
+  /** Секретные комбо-режимы (задача 2.3). */
+  private secretsState: SecretState = createSecretState();
+  private readonly secretEngine = createSecretEngine((state) => {
+    this.secretsState = state;
+    this.emit();
+  });
+  /** Сколько секунд уже идёт «Режим директора». */
+  private directorTime = 0;
+  /** Найденные секреты между запусками (индикатор «секрет открыт»). */
+  private foundSecrets: SecretId[] = loadFoundSecrets(storage);
+  /** Аномалий за текущую смену — не больше одной (задача 2.2). */
+  private dayAnomalies = 0;
+  /** Аномалий за ранн — счётчик для отчёта смены. */
+  private runAnomalies = 0;
+  private quipCursor = 0;
 
   private onState: () => void;
   private onEffect: (effect: GameEffect) => void;
@@ -184,6 +245,43 @@ export class TrustGameModel {
   constructor(hooks: { onState: () => void; onEffect: (effect: GameEffect) => void }) {
     this.onState = hooks.onState;
     this.onEffect = hooks.onEffect;
+  }
+
+  /** Секретные комбо-вводы (задача 2.3). Возвращает id newly открытого секрета. */
+  feedSecret(code: string): SecretId | null {
+    const id = this.secretEngine.feed(code);
+    if (id) {
+      this.rememberSecret(id);
+      const def = SECRET_DEFS.find((d) => d.id === id);
+      if (def) this.pushManager("Система", "Секрет открыт", `«${def.title}» — ${def.solvedHint}.`, "good");
+      this.onEffect({ type: "secret", secret: id });
+      this.emit();
+    }
+    return id;
+  }
+
+  /** Клик по логотипу на титульном экране. */
+  clickLogo(): SecretId | null {
+    const id = this.secretEngine.clickLogo();
+    if (id) {
+      this.rememberSecret(id);
+      const def = SECRET_DEFS.find((d) => d.id === id);
+      if (def) this.pushManager("Система", "Секрет открыт", `«${def.title}» — ${def.solvedHint}.`, "good");
+      this.onEffect({ type: "secret", secret: id });
+      this.emit();
+    }
+    return id;
+  }
+
+  /** Состояние секретов для HUD/паузы. */
+  get secrets(): SecretState {
+    return { ...this.secretsState };
+  }
+
+  private rememberSecret(id: SecretId): void {
+    if (this.foundSecrets.includes(id)) return;
+    this.foundSecrets.push(id);
+    saveFoundSecrets(storage, this.foundSecrets);
   }
 
   hasUpgrade(id: UpgradeId): boolean {
@@ -269,6 +367,8 @@ export class TrustGameModel {
     this.seed = mode === "daily" ? (seed ?? seedFromKey(this.dailyKey)) : (seed ?? ((Date.now() ^ 0x9e3779b9) >>> 0));
     this.rng = mulberry32(this.seed);
     this.caseRng = mulberry32((this.seed ^ 0x85ebca6b) >>> 0);
+    // Спавн-генератор отдельный: не зависит от решений игрока (2.1/2.2 критерий Daily-сида).
+    this.spawnRng = mulberry32((this.seed ^ 0x5f3759df) >>> 0);
     this.runId += 1;
     this.metrics = { safety: 82, trust: 82, revenue: 76 };
     this.score = 0;
@@ -285,6 +385,11 @@ export class TrustGameModel {
     this.managerChat = [];
     this.feedback = null;
     this.unlockedThisRunIds = [];
+    this.runAnomalies = 0;
+    this.clerk = createClerkState();
+    this.secretsState = createSecretState();
+    this.secretEngine.reset();
+    this.directorTime = 0;
 
     const welcome =
       mode === "daily"
@@ -309,9 +414,12 @@ export class TrustGameModel {
     this.recentTemplateIds = [];
     this.spawnIndexInDay = 0;
     this.actionCounts = { keep: 0, remove: 0, escalate: 0 };
+    this.spawnCounts = { keep: 0, remove: 0, escalate: 0 };
     this.runSponsorsRemoved = 0;
     this.runEscalations = 0;
     this.dayRemovals = 0;
+    this.dayAnomalies = 0;
+    // Дуга Клерка копится за ранн, а не за смену: не сбрасываем здесь (2.1).
     this.coffeeCapacity = (this.hasUpgrade("coffee") ? 4 : 2) + (this.pact === "tightSla" ? 2 : 0);
     this.coffeeLeft = this.coffeeCapacity;
     this.coffeeTimeLeft = 0;
@@ -355,6 +463,20 @@ export class TrustGameModel {
 
   update(dt: number): void {
     if (this.phase !== "playing") return;
+
+    // «Режим директора» (2.3): выручка капричает сама, конец смены гарантирован ≤30 с.
+    if (this.secretsState.directorMode) {
+      this.directorTime += dt;
+      // Дрен не может обнулить казну раньше таймера: мемный gameover — главный финал.
+      const drainLeft = Math.max(0, DIRECTOR_GAMEOVER_SECONDS - this.directorTime);
+      const drained = DIRECTOR_REVENUE_DRAIN * Math.min(dt, drainLeft);
+      // Пол ставим в 1: казна не обнуляется раньше таймера, финал всегда «директорский».
+      this.metrics.revenue = Math.max(1, this.metrics.revenue - drained);
+      if (this.directorTime >= DIRECTOR_GAMEOVER_SECONDS) {
+        this.finishRun(false, "director");
+        return;
+      }
+    }
 
     if (this.scannerCooldown > 0) {
       this.scannerCooldown = Math.max(0, this.scannerCooldown - dt);
@@ -412,6 +534,11 @@ export class TrustGameModel {
   }
 
   private afterTransition(): void {
+    if (this.secretsState.directorMode && this.directorTime >= DIRECTOR_GAMEOVER_SECONDS) {
+      this.finishRun(false, "director");
+      return;
+    }
+
     if (this.metrics.safety <= 0) {
       this.finishRun(false, "safety");
       return;
@@ -470,11 +597,24 @@ export class TrustGameModel {
   private resolveDecision(action: Decision | null, timedOut: boolean): void {
     const c = this.current!;
     const deltas: Metrics = { safety: 0, trust: 0, revenue: 0 };
+
+    // «Режим директора» (2.3): любой клик превращается в «Одобрено» без раздумий.
+    const stamped: Decision | null =
+      this.secretsState.directorMode && action !== null && action !== "keep"
+        ? (this.onEffect({ type: "directorOverride" }), "keep")
+        : action;
     const prevStreak = this.streak;
     let title = "";
     let detail = c.hint;
     let kind: Feedback["kind"] = "good";
     let correct = !timedOut && action === c.action;
+    // Совет Клерка на этой карточке и его отключённость (задача 2.1).
+    // Считаем «спором» только явное несогласие игрока с явной рекомендацией Клерка:
+    // молчание во время забастовки и нейтральные рекомендации дугу не двигают.
+    const adviceSilent = isStriking(this.clerk);
+    const disputed = !adviceSilent && !timedOut && action !== null && c.aiConfidence >= 70;
+    const adviceWrong = disputed && action !== c.action;
+    const adviceRight = disputed && action === c.action;
 
     const salesPressure = this.activeEvent?.def.id === "sales_pressure";
     const auditFlash = this.activeEvent?.def.id === "audit_flash";
@@ -497,6 +637,8 @@ export class TrustGameModel {
       if (this.activeEvent?.def.id === "prime_time") points *= 1.5;
       if (viralSpike) points *= 2;
       if (this.hasUpgrade("speedBonus")) points *= 1.25;
+      // «Клерк на грани» (2.3): советы врут чаще, но очки ×1.2.
+      if (this.secretsState.clerkUnstable) points *= 1.2;
       points *= this.pactMultiplier;
       points = Math.round(points);
       this.score += points;
@@ -624,6 +766,19 @@ export class TrustGameModel {
     // Balance upcoming queue by the true case action (not player clicks) so Daily seeds stay identical for everyone.
     this.actionCounts[c.action] += 1;
 
+    // Аномалии-пасхалки (2.2): уникальная награда + счётчик в отчёте смены.
+    detail += this.resolveAnomalyReward(c, correct);
+    // Дуга Клерка-9000 (2.1): счётчики и триггерные реплики.
+    detail += this.updateClerkArc({
+      // Спор: совет Клерка расходился с истинным решением карточки.
+      wrongAgainstAdvice: adviceWrong && !correct && !timedOut,
+      // Игрок поспорил и оказался прав: верный штамп вопреки совету.
+      rightAgainstAdvice: adviceWrong && correct,
+      // Игрок доверился совету и не ошибся.
+      followedAdvice: adviceRight && correct,
+      adviceSilent,
+    });
+
     detail += pactNote;
     // Помним карточку и штамп игрока: HR-бот показывает их в увольнительном письме.
     this.lastResolvedCase = c;
@@ -653,6 +808,74 @@ export class TrustGameModel {
     this.maybeTriggerEvent();
     this.onEffect(correct && !timedOut ? { type: "decision", decision: action ?? undefined, correct: true } : { type: "wrong", decision: action ?? undefined, correct: false });
     this.emit();
+  }
+
+  /** Аномалий за ранн (задача 2.2) — публичный геттер для UI и тестов. */
+  get anomaliesFound(): number {
+    return this.runAnomalies;
+  }
+
+  /** Снимок дуги Клерка для UI (задача 2.1). */
+  clerkStatus(): ClerkArcStatus {
+    const moodState = isStriking(this.clerk) ? "strike" : clerkMood(this.clerk.mood);
+    return {
+      mood: this.clerk.mood,
+      moodState,
+      moodLabel: CLERK_MOOD_LABELS[moodState],
+      hudLabel: clerkHudLabel(this.clerk),
+      striking: isStriking(this.clerk),
+      strikeLeft: this.clerk.strikeLeft,
+      missRun: this.clerk.missRun,
+      worstMissRun: this.clerk.worstMissRun,
+      rightAgainst: this.clerk.rightAgainst,
+      strikes: this.clerk.strikes,
+      statusLine: clerkStatusLine(this.clerk),
+    };
+  }
+
+  /**
+   * Аномалии (2.2): за верный штамп на аномальной карточке — уникальное достижение
+   * и строка-мем в отчёт смены. Награду выдаём один раз на шаблон.
+   */
+  private resolveAnomalyReward(c: CaseInstance, correct: boolean): string {
+    if (!c.anomaly || !correct) return "";
+    this.runAnomalies += 1;
+    let note = ` Найдена аномалия: «${c.categoryLabel}».`;
+    const achievementId = ANOMALY_ACHIEVEMENTS[c.templateId];
+    if (achievementId) {
+      if (this.unlockAchievement(achievementId)) {
+        const a = ACHIEVEMENTS.find((x) => x.id === achievementId);
+        note += ` Получено достижение «${a?.title ?? achievementId}».`;
+        this.pushManager("MegaCore · Пасхалки", "Отдел странного контента", `Вы обработали аномальный пост «${c.categoryLabel}». Этот кейс занесён в архив редких находок смены.`, "good");
+      }
+    }
+    const line = ANOMALY_REPORT_LINES[c.templateId];
+    if (line) note += ` ${line}.`;
+    return note;
+  }
+
+  /**
+   * Дуга Клерка-9000 (2.1): пересчёт счётчиков и реплики. Счётчики живут в ранне
+   * и намеренно вне caseRng — Daily-сид от них не зависит.
+   */
+  private updateClerkArc(input: {
+    wrongAgainstAdvice: boolean;
+    rightAgainstAdvice: boolean;
+    followedAdvice: boolean;
+    adviceSilent: boolean;
+  }): string {
+    const trigger = processClerkDecision(this.clerk, input);
+    if (trigger.grantCoffee) {
+      this.coffeeLeft = Math.min(this.coffeeCapacity + 1, this.coffeeLeft + trigger.grantCoffee);
+      this.coffeeCapacity = Math.max(this.coffeeCapacity, this.coffeeLeft);
+      this.pushManager("Кофемашина Barista-9", "Профсоюз ИИ", `Компенсация за моральный ущерб от забастовки ИИ-советчика: +${trigger.grantCoffee} кофе.`, "good");
+    }
+    if (trigger.quip) {
+      const mood = isStriking(this.clerk) ? "strike" : clerkMood(this.clerk.mood);
+      this.pushManager(trigger.quip.from, trigger.quip.role, trigger.quip.text, trigger.quip.tone);
+      this.onEffect({ type: "clerk", mood, correct: trigger.quip.tone !== "bad" });
+    }
+    return "";
   }
 
   private applyDeltas(deltas: Partial<Metrics>): void {
@@ -791,7 +1014,7 @@ export class TrustGameModel {
     this.emit();
   }
 
-  private fatalCard(cause?: keyof Metrics): FatalCard | null {
+  private fatalCard(cause?: keyof Metrics | "director"): FatalCard | null {
     const c = this.lastResolvedCase;
     if (!c) return null;
     return {
@@ -812,7 +1035,7 @@ export class TrustGameModel {
     };
   }
 
-  private finishRun(victory: boolean, cause?: keyof Metrics): void {
+  private finishRun(victory: boolean, cause?: keyof Metrics | "director"): void {
     const accuracy = this.totalDecisions ? Math.round((this.correctCount / this.totalDecisions) * 100) : 0;
     let rankTitle = "Выживший стажёр";
     let title = victory ? "Смена закрыта — инвесторы поверили!" : "Уволен в корпоративные мемы";
@@ -865,6 +1088,10 @@ export class TrustGameModel {
         rankTitle = "Сборщик петиций против себя";
         title = "Доверие пользователей — 0";
         reason = `Слишком много невинных постов стали трофеями модерации. Достигнут ${this.mode === "endless" ? `уровень ${this.day}` : `день ${this.day}`}, переработано ${this.totalDecisions} кейсов.`;
+      } else if (cause === "director") {
+        rankTitle = "Директор, который нажал на логотип";
+        title = "Режим директора: всё одобрено, казна — нет";
+        reason = `Секретный режим работал ${Math.round(this.directorTime)} с: платформа штамповала «Одобрено» сама, а выручка капричала на 5 в секунду. Мемный конец смены засчитан.`;
       } else {
         rankTitle = "Враг квартального бюджета";
         title = "Выручка — 0";
@@ -881,6 +1108,8 @@ export class TrustGameModel {
       firedCause: victory ? undefined : (cause ?? "safety"),
       sponsorsRemoved: this.runSponsorsRemoved,
       escalations: this.runEscalations,
+      anomalies: this.runAnomalies,
+      clerkStatus: clerkStatusLine(this.clerk),
       inGameDate: this.dailyKey,
       lastCaseFatal: Boolean(cause) && this.lastResolvedCase !== null,
       fatalCard: this.fatalCard(cause),
@@ -941,19 +1170,31 @@ export class TrustGameModel {
 
   private pickTemplate(): { template: ScenarioTemplate; target: Decision } {
     const cfg = this.getDayCfg();
+
+    // Аномалии-пасхалки (2.2): ~4% спавна вместо обычного кейса, не больше одной на смену.
+    // «Не чаще 1 раза в смену» гарантируется счётчиком dayAnomalies, а не rng.
+    if (this.canSpawnAnomaly()) {
+      const anomaly = pick(this.spawnRng, ANOMALY_SCENARIOS);
+      this.recentTemplateIds.push(anomaly.id);
+      this.spawnCounts[anomaly.action] += 1;
+      return { template: anomaly, target: anomaly.action };
+    }
+
     let pool = SCENARIOS.filter((s) => cfg.ruleIds.includes(s.ruleId));
     const fresh = pool.filter((s) => !this.recentTemplateIds.includes(s.id));
     if (fresh.length >= 6) pool = fresh;
 
+    // Балансировка по «распределению целей в очереди» (spawnCounts), а не по кликам игрока:
+    // иначе Daily-сид зависел бы от решений игрока и ломался бы у всех (2.1/2.2 критерий).
     const actionWeights: Record<Decision, number> = { keep: 0.38, remove: 0.42, escalate: 0.2 };
     const totalWeight = (["keep", "remove", "escalate"] as Decision[]).reduce(
-      (acc, a) => acc + actionWeights[a] / (1 + this.actionCounts[a]),
+      (acc, a) => acc + actionWeights[a] / (1 + this.spawnCounts[a]),
       0,
     );
-    let roll = this.caseRng() * totalWeight;
+    let roll = this.spawnRng() * totalWeight;
     let target: Decision = "keep";
     for (const a of ["keep", "remove", "escalate"] as Decision[]) {
-      roll -= actionWeights[a] / (1 + this.actionCounts[a]);
+      roll -= actionWeights[a] / (1 + this.spawnCounts[a]);
       if (roll <= 0) {
         target = a;
         break;
@@ -964,21 +1205,35 @@ export class TrustGameModel {
       s.variants?.length ? s.variants.some((v) => v.action === a) : s.action === a;
 
     let candidates = pool.filter((s) => supportsAction(s, target));
-    if (this.current && candidates.length > 2) {
-      const notSameRule = candidates.filter((s) => s.ruleId !== this.current!.ruleId);
+    const lastSpawned = this.recentTemplateIds.length
+      ? SCENARIOS.find((s) => s.id === this.recentTemplateIds[this.recentTemplateIds.length - 1])
+      : undefined;
+    if (lastSpawned && candidates.length > 2) {
+      const notSameRule = candidates.filter((s) => s.ruleId !== lastSpawned.ruleId);
       if (notSameRule.length) candidates = notSameRule;
     }
     if (!candidates.length) candidates = pool;
-    const template = pick(this.caseRng, candidates);
+    const template = pick(this.spawnRng, candidates);
     this.recentTemplateIds.push(template.id);
     if (this.recentTemplateIds.length > 12) this.recentTemplateIds.shift();
+    this.spawnCounts[target] += 1;
     return { template, target };
+  }
+
+  /**
+   * Можно ли сейчас подменить кейс аномалией. Частота ~4% и не больше одной на смену;
+   * обучение (первые 3 кейса Карьеры) и экраны вне playing исключены.
+   */
+  private canSpawnAnomaly(): boolean {
+    if (this.dayAnomalies > 0) return false;
+    if (this.dayProcessed < ANOMALY_MIN_PROCESSED) return false;
+    return this.spawnRng() < ANOMALY_CHANCE;
   }
 
   private makeInstance(t: ScenarioTemplate, preferredAction?: Decision): CaseInstance {
     const cfg = this.getDayCfg();
     const spawnIndex = this.spawnIndexInDay;
-    const authorObj = pick(this.caseRng, AUTHORS);
+    const authorObj = pick(this.spawnRng, AUTHORS);
     const name = t.author ?? authorObj.name;
     const handle = t.author
       ? `@${t.author.toLowerCase().replace(/[^a-zа-яё0-9]+/gi, "_").slice(0, 18)}`
@@ -996,7 +1251,7 @@ export class TrustGameModel {
 
     if (t.variants?.length) {
       const matching = preferredAction ? t.variants.filter((v) => v.action === preferredAction) : t.variants;
-      const variant = pick(this.caseRng, matching.length ? matching : t.variants);
+      const variant = pick(this.spawnRng, matching.length ? matching : t.variants);
       action = variant.action;
       contextText = variant.context;
       hintText = variant.hint;
@@ -1004,18 +1259,21 @@ export class TrustGameModel {
       severe = variant.severe ?? severe;
     }
 
+    // Аномалия (2.2): не давит на шкалы так сильно, спонсорства не бывает, автор задан шаблоном.
+    const anomaly = Boolean(t.anomaly);
+
     const adFriendlyRule = t.ruleId === "clean" || t.ruleId === "context" || t.ruleId === "satire" || t.ruleId === "copyright";
     const sponsorAllowed = t.sponsorOk || (this.pact === "salesFriend" && adFriendlyRule);
     const sponsorChance = this.pact === "salesFriend" ? (t.sponsorOk ? 0.78 : 0.42) : 0.23;
-    const sponsor = !isEarlyTutorial && Boolean(sponsorAllowed) && action !== "escalate" && this.caseRng() < sponsorChance;
-    const verified = !isEarlyTutorial && this.caseRng() < 0.2;
-    const appeal = (this.day >= 3 || this.mode !== "career") && this.caseRng() < 0.16;
+    const sponsor = !isEarlyTutorial && !anomaly && Boolean(sponsorAllowed) && action !== "escalate" && this.spawnRng() < sponsorChance;
+    const verified = !isEarlyTutorial && this.spawnRng() < 0.2;
+    const appeal = (this.day >= 3 || this.mode !== "career") && this.spawnRng() < 0.16;
 
     const baseSla = isEarlyTutorial ? 20 : cfg.slaSeconds;
     const tightFactor = this.pact === "tightSla" ? 0.75 : 1;
     const slaTotal = Number(((baseSla + (this.hasUpgrade("speedBonus") ? 2 : 0)) * tightFactor).toFixed(2));
 
-    const viewsNum = randInt(this.caseRng, 14, 960) / 10;
+    const viewsNum = randInt(this.spawnRng, 14, 960) / 10;
     const views = `${viewsNum.toFixed(1).replace(".", ",")} тыс. просмотров`;
 
     const c: CaseInstance = {
@@ -1025,13 +1283,13 @@ export class TrustGameModel {
       ruleId: t.ruleId,
       action,
       categoryLabel: t.categoryLabel,
-      text: fillTokens(t.text, this.caseRng),
-      context: fillTokens(contextText, this.caseRng),
-      hint: fillTokens(hintText, this.caseRng),
+      text: fillDynamic(fillTokens(t.text, this.spawnRng), this.callsign()),
+      context: fillDynamic(fillTokens(contextText, this.spawnRng), this.callsign()),
+      hint: fillDynamic(fillTokens(hintText, this.spawnRng), this.callsign()),
       authorName: name,
       handle,
       initials,
-      avatarHue: randInt(this.caseRng, 0, 359),
+      avatarHue: randInt(this.spawnRng, 0, 359),
       views,
       sponsor,
       verified,
@@ -1040,17 +1298,25 @@ export class TrustGameModel {
       aiAction: action,
       aiConfidence: 90,
       aiReason: "",
-      aiTrap: fillTokens(aiTrapText, this.caseRng),
+      anomaly: anomaly || undefined,
+      aiTrap: fillDynamic(fillTokens(aiTrapText, this.spawnRng), this.callsign()),
       contextRevealed: Boolean(this.hasUpgrade("autoHint") && spawnIndex < 3),
       slaTotal,
       slaLeft: slaTotal,
-      variantIndex: randInt(this.caseRng, 0, 2),
-      metaTag: pick(this.caseRng, META_TAGS),
+      variantIndex: randInt(this.spawnRng, 0, 2),
+      metaTag: pick(this.spawnRng, META_TAGS),
     };
 
     this.spawnIndexInDay += 1;
+    if (anomaly) this.dayAnomalies += 1;
     this.applyAiAdvice(c, false, isEarlyTutorial);
     return c;
+  }
+
+  /** Позывной игрока для динамической подстановки в аномалии (2.2). */
+  private callsign(): string {
+    const saved = storage.get<string>("nickname", "");
+    return saved && saved.trim() ? saved.trim().slice(0, 24) : "Стажёр №404";
   }
 
   private applyAiAdvice(c: CaseInstance, forceGlitch: boolean, isEarlyTutorial = false): void {
@@ -1176,6 +1442,10 @@ export class TrustGameModel {
         : null,
       coffeeLeft: this.coffeeLeft,
       coffeeCapacity: this.coffeeCapacity,
+      clerk: this.clerkStatus(),
+      anomaliesFound: this.runAnomalies,
+      secrets: { ...this.secretsState },
+      secretsFound: [...this.foundSecrets],
       ownedUpgrades: [...this.ownedUpgrades],
       ownedUpgradeDetails: UPGRADES.filter((u) => this.ownedUpgrades.includes(u.id)),
       upgradeChoices: [...this.upgradeChoices],

@@ -31,6 +31,9 @@ declare global {
       closeManual: () => void;
       render: () => void;
       chutes: () => Record<Decision, { x: number; y: number }>;
+      /** Секретные комбо-вводы (задача 2.3): feed клавиши / клик по логотипу. */
+      secret: (code: string) => string | null;
+      logoClick: () => string | null;
     };
   }
 }
@@ -98,6 +101,13 @@ export const gameActions = {
   },
   skipUpgrade(): void {
     session?.model.skipUpgrade();
+  },
+  /** Секретные комбо-вводы титульного экрана (задача 2.3). */
+  feedSecret(code: string): string | null {
+    return session?.model.feedSecret(code) ?? null;
+  },
+  clickLogo(): string | null {
+    return session?.model.clickLogo() ?? null;
   },
   toggleMute(): void {
     if (!session) return;
@@ -278,6 +288,12 @@ export function startGame(canvas: HTMLCanvasElement, hooks: GameShellHooks): voi
     }
 
     if (model.phase === "title") {
+      // Секретные комбо-вводы (2.3) работают на титульном экране и не мешают
+      // обычным хоткеям: Space/Enter по-прежнему стартуют смену.
+      if (!e.repeat) {
+        const secret = model.feedSecret(e.code);
+        if (secret) return;
+      }
       if ((e.code === "Space" || e.code === "Enter") && !e.repeat) {
         model.startRun(undefined, lastSelection.mode, lastSelection.pact);
       } else if (e.code === "KeyR" && !e.repeat) {
@@ -385,6 +401,8 @@ export function startGame(canvas: HTMLCanvasElement, hooks: GameShellHooks): voi
     closeManual: () => model.closeManual(),
     render: () => scene.render(),
     chutes: () => scene.getChuteScreenPositions(),
+    secret: (code: string) => model.feedSecret(code),
+    logoClick: () => model.clickLogo(),
   };
 
   session = {

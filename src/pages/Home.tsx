@@ -5,6 +5,7 @@ import { storage } from "@/game/storage";
 import type { Decision, GameMode, GameSnapshot, PactId, Telemetry } from "@/game/types";
 import { useSubmitLeaderboard } from "@/hooks/useLeaderboard";
 import { CaseCard } from "@/components/game/CaseCard";
+import { CLERK_MOOD_ICONS } from "@/game/clerkArc";
 import { GameIcon } from "@/components/game/GameIcons";
 import { DayEndModal, EndScreen, LeaderboardModal, ManualModal, PauseModal, TitleScreen } from "@/components/game/Screens";
 
@@ -194,8 +195,13 @@ export default function Home() {
     snap?.phase === "paused" ||
     snap?.phase === "manual";
 
+  const retroActive = Boolean(snap?.secrets?.retro1999);
+
   return (
-    <div id="game-root" className={`app-shell phase-${snap?.phase ?? "loading"} ${snap?.feedback && snap.feedback.kind === "bad" ? "has-danger-pulse" : ""}`}>
+    <div
+      id="game-root"
+      className={`app-shell phase-${snap?.phase ?? "loading"} ${snap?.feedback && snap.feedback.kind === "bad" ? "has-danger-pulse" : ""} ${retroActive ? "retro-1999" : ""}`}
+    >
       <canvas id="game-canvas" ref={canvasRef} aria-hidden="true" />
       <div className="vignette-overlay" aria-hidden="true" />
 
@@ -325,9 +331,9 @@ export default function Home() {
 
               {/* Compact AI strip on mobile/tablet */}
               {snap.current && (
-                <div className={`mobile-ai-strip ai-tone-${snap.current.aiAction} ${snap.activeEvent?.id === "ai_glitch" ? "ai-glitching" : ""}`}>
-                  <span className="mobile-ai-badge"><GameIcon name="Bot" size={17} /> Клерк-9000</span>
-                  <strong>{snap.current.aiAction === "remove" ? "УДАЛИТЬ" : snap.current.aiAction === "keep" ? "ОСТАВИТЬ" : "ЭСКАЛИРОВАТЬ"}</strong>
+                <div className={`mobile-ai-strip ai-tone-${snap.current.aiAction} ${snap.activeEvent?.id === "ai_glitch" ? "ai-glitching" : ""} ${snap.clerk.striking ? "ai-clerk-striking" : ""}`}>
+                  <span className="mobile-ai-badge"><GameIcon name={CLERK_MOOD_ICONS[snap.clerk.moodState]} size={17} /> Клерк-9000</span>
+                  <strong>{snap.clerk.striking ? `ЗАБАСТОВКА (${snap.clerk.strikeLeft})` : snap.current.aiAction === "remove" ? "УДАЛИТЬ" : snap.current.aiAction === "keep" ? "ОСТАВИТЬ" : "ЭСКАЛИРОВАТЬ"}</strong>
                   <span className="ai-confidence-pill">{snap.current.aiConfidence}%</span>
                   {snap.activeEvent?.id === "ai_glitch" && <span className="ai-bad-tag">СБОЙ</span>}
                 </div>
@@ -429,20 +435,40 @@ export default function Home() {
 
             <aside className="right-panel side-panel" aria-label="Советчик ИИ и корпоративный чат">
               {snap.current && (
-                <div className={`ai-card ai-tone-${snap.current.aiAction} ${snap.activeEvent?.id === "ai_glitch" ? "ai-glitching" : ""}`}>
+                <div className={`ai-card ai-tone-${snap.current.aiAction} ${snap.activeEvent?.id === "ai_glitch" ? "ai-glitching" : ""} ${snap.clerk.striking ? "ai-clerk-striking" : ""}`}>
                   <div className="ai-card-head">
-                    <span className="ai-avatar"><GameIcon name="Bot" size={22} /></span>
+                    <span className="ai-avatar"><GameIcon name={CLERK_MOOD_ICONS[snap.clerk.moodState]} size={22} /></span>
                     <div>
                       <strong>Клерк-9000</strong>
                       <span>{snap.activeEvent?.id === "ai_glitch" ? "Режим: бета-философия" : "ИИ-советчик Trust & Safety"}</span>
                     </div>
                     <span className="ai-confidence-pill">{snap.current.aiConfidence}%</span>
                   </div>
-                  <div className="ai-verdict">
-                    <span>Рекомендация</span>
-                    <strong>{snap.current.aiAction === "remove" ? "УДАЛИТЬ" : snap.current.aiAction === "keep" ? "ОСТАВИТЬ" : "ЭСКАЛИРОВАТЬ"}</strong>
-                  </div>
+                  {snap.clerk.striking ? (
+                    <div className="ai-verdict ai-verdict-strike">
+                      <span>Совет отключён</span>
+                      <strong>ЗАБАСТОВКА · ещё {snap.clerk.strikeLeft}</strong>
+                    </div>
+                  ) : (
+                    <div className="ai-verdict">
+                      <span>Рекомендация</span>
+                      <strong>{snap.current.aiAction === "remove" ? "УДАЛИТЬ" : snap.current.aiAction === "keep" ? "ОСТАВИТЬ" : "ЭСКАЛИРОВАТЬ"}</strong>
+                    </div>
+                  )}
                   <p className="ai-reason">«{snap.current.aiReason}»</p>
+                  {/* Дуга Клерка (2.1): настроение видно в бою без паузы. */}
+                  <div className="clerk-mood-bar" title={`Настроение Клерка: ${snap.clerk.moodLabel}`}>
+                    <div className="clerk-mood-head">
+                      <span>Настроение Клерка</span>
+                      <span className={`clerk-mood-state clerk-mood-${snap.clerk.moodState}`}>{snap.clerk.moodLabel} · {snap.clerk.mood}/100</span>
+                    </div>
+                    <div className="clerk-mood-track">
+                      <i
+                        className={`clerk-mood-fill clerk-mood-fill-${snap.clerk.moodState}`}
+                        style={{ transform: `scaleX(${Math.max(0, Math.min(1, snap.clerk.mood / 100))})` }}
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -496,6 +522,7 @@ export default function Home() {
           onStart={handleStart}
           onManual={gameActions.openManual}
           onLeaderboard={() => setLeaderboardOpen(true)}
+          onLogoClick={() => gameActions.clickLogo()}
         />
       )}
 

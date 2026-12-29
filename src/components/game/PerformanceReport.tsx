@@ -30,6 +30,8 @@ function reportInputFrom(snap: GameSnapshot, nickname: string, victoryOverride?:
     rankTitle: end?.rankTitle,
     sponsorsRemoved: end?.sponsorsRemoved ?? 0,
     escalations: end?.escalations ?? 0,
+    anomalies: snap.anomaliesFound,
+    clerkStatus: end?.clerkStatus,
   };
 }
 

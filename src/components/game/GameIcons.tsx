@@ -32,6 +32,7 @@ import {
   Infinity as InfinityIcon,
   Info,
   Keyboard,
+  Lock,
   MapPinOff,
   Megaphone,
   MessageSquareHeart,
@@ -61,6 +62,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 
 const MAP: Record<string, LucideIcon> = {
+  Lock,
   ShieldAlert,
   MessageSquareHeart,
   Siren,

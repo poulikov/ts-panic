@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { GameMode, GameSnapshot, PactId, UpgradeId } from "@/game/types";
+import type { GameMode, GameSnapshot, PactId, SecretId, UpgradeId } from "@/game/types";
 import { ACTION_LABELS } from "@/game/types";
 import { ACHIEVEMENTS, MODE_DEFS, PACTS, RULE_LIST } from "@/game/rules";
 import { storage } from "@/game/storage";
@@ -9,6 +9,7 @@ import { LeaderboardPanel } from "./LeaderboardPanel";
 import { FiringLetterCard } from "./FiringLetterCard";
 import { PerformanceReport } from "./PerformanceReport";
 import { PostVisual } from "./PostVisual";
+import { SECRET_DEFS, secretHint } from "@/game/secrets";
 
 const DEFAULT_NICKNAME = storage.get<string>("nickname", "Стажёр №404");
 
@@ -48,6 +49,7 @@ export function TitleScreen({
   onStart,
   onManual,
   onLeaderboard,
+  onLogoClick,
 }: {
   snap: GameSnapshot;
   nickname: string;
@@ -59,6 +61,7 @@ export function TitleScreen({
   onStart: () => void;
   onManual: () => void;
   onLeaderboard: () => void;
+  onLogoClick: () => void;
 }) {
   const selectedPact = PACTS.find((p) => p.id === pact) ?? PACTS[0];
   const leadText =
@@ -71,11 +74,11 @@ export function TitleScreen({
     <section className="screen-overlay title-screen" aria-label="Главное меню">
       <div className="title-panel">
         <div className="corporate-ribbon">MEGACORE · ДЕПАРТАМЕНТ ДОВЕРИЯ И БЕЗОПАСНОСТИ</div>
-        <div className="brand-lockup" aria-label="T and S PANIC">
+        <button type="button" className="brand-lockup" aria-label="Логотип компании (тихо, но помнит клики)" onClick={onLogoClick}>
           <span className="brand-ts">T&amp;S</span>
           <span className="brand-panic">PANIC</span>
           <span className="brand-bang">!</span>
-        </div>
+        </button>
         <h1 className="title-subhead">Бан за баном</h1>
         <p className="title-lead">{leadText}</p>
 
@@ -163,6 +166,8 @@ export function TitleScreen({
           </button>
         </div>
 
+        <SecretBadges found={snap.secretsFound} />
+
         <div className="title-footer-meta">
           <span>Лучший счёт: <strong>{snap.bestScore.toLocaleString("ru-RU")}</strong></span>
           <span title="Сохраняются в этом браузере. Список — в Кодексе правил.">Награды: <strong>{snap.achievements.length}/{ACHIEVEMENTS.length}</strong></span>
@@ -189,6 +194,47 @@ export function TitleScreen({
         </div>
       </aside>
     </section>
+  );
+}
+
+/**
+ * Индикатор «секрет открыт» (задача 2.3): до разблокировки показываем только
+ * нейтральную подсказку, после находки — раскрывающую.
+ */
+export function SecretBadges({ found }: { found: SecretId[] }) {
+  const anyFound = found.length > 0;
+  return (
+    <div className={`secret-badges ${anyFound ? "is-open" : ""}`} aria-label="Секреты">
+      {SECRET_DEFS.map((def) => {
+        const open = found.includes(def.id);
+        return (
+          <span
+            key={def.id}
+            className={`secret-badge ${open ? "is-open" : ""}`}
+            title={secretHint(def, open)}
+          >
+            <GameIcon name={open ? "Sparkles" : "Lock"} size={13} />
+            {open ? def.title : "???"}
+          </span>
+        );
+      })}
+      {anyFound && <span className="secret-badge-hint">Секреты сохраняются в этом браузере</span>}
+    </div>
+  );
+}
+
+/** Какие секреты активны прямо сейчас (пауза, задача 2.3). */
+export function ActiveSecrets({ secrets }: { secrets: GameSnapshot["secrets"] }) {
+  const active = SECRET_DEFS.filter((def) => secrets[def.id]);
+  if (!active.length) return null;
+  return (
+    <div className="pause-secrets" aria-label="Активные секреты">
+      {active.map((def) => (
+        <span key={def.id} className="pause-secret-chip">
+          <GameIcon name="Sparkles" size={13} /> {def.title}
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -228,6 +274,7 @@ export function PauseModal({
           <span>{snap.mode === "career" ? `День ${snap.day}` : snap.mode === "endless" ? `Перегрузка ${snap.day}` : "Кейс дня"} · {snap.processed}/{snap.quota} кейсов</span>
           <span>{snap.score.toLocaleString("ru-RU")} очков</span>
         </div>
+        <ActiveSecrets secrets={snap.secrets} />
         <div className="modal-actions-stack">
           <button type="button" className="btn btn-primary" onClick={onResume} autoFocus>
             <GameIcon name="Play" size={19} />
@@ -325,6 +372,18 @@ export function ManualModal({
           <div className="system-note">
             <strong><GameIcon name="Scale" size={17} /> Пакты и события</strong>
             <p>Пакты дают ×1.35–1.5 к очкам, но сгорают при нарушении условия (разбитый пакт можно продолжать играть). Новые события: <b>Внеплановый аудит</b> (штрафы ×1.5, за чистую работу +500 очков) и <b>Вирусный всплеск</b> (очки ×2, риск ×2).</p>
+          </div>
+          <div className="system-note">
+            <strong><GameIcon name="BotOff" size={17} /> Дуга Клерка-9000</strong>
+            <p>У советчика есть настроение: 3 промаха против его совета — извинения и дневник, 5 подряд — <b>забастовка</b> (подсказки отключаются на 3 кейса, профсоюз ИИ доливает кофе), 3 спора с твоей правотой — «Вы неправы. Но я записываю это в дневник». Настроение видно в HUD и на паузе, статус — в отчёте смены.</p>
+          </div>
+          <div className="system-note">
+            <strong><GameIcon name="Sparkles" size={17} /> Аномалии-пасхалки</strong>
+            <p>Иногда в ленту прорывается редкий кейс вне кодекса: кот-вице-президент, код Клерка, тест-бот 404, твой позывной. Такие карточки не спонсируются, дают уникальную награду и достижение. Счётчик «Аномалии» — в отчёте смены.</p>
+          </div>
+          <div className="system-note">
+            <strong><GameIcon name="Lock" size={17} /> Секреты MegaCore</strong>
+            <p>На титульном экране спрятаны комбо-ввода: имя советчика, старая arcade-инструкция и слишком старательный клик по логотипу. До находки показывается только нейтральная подсказка; открытые секреты видны бейджем и сохраняются в этом браузере.</p>
           </div>
         </div>
 

@@ -1,3 +1,5 @@
+import type { ClerkArcStatus, ClerkMood } from "./clerkArc";
+
 export type Decision = "keep" | "remove" | "escalate";
 
 export type Phase = "title" | "playing" | "paused" | "manual" | "dayEnd" | "victory" | "gameover";
@@ -76,6 +78,8 @@ export interface ScenarioTemplate {
   sponsorOk?: boolean;
   aiTrap?: string;
   variants?: ScenarioVariant[];
+  /** Аномальный кейс-пасхалка (задача 2.2): мягче по шкалам, даёт уникальную награду. */
+  anomaly?: boolean;
 }
 
 export interface CaseInstance {
@@ -97,6 +101,8 @@ export interface CaseInstance {
   verified: boolean;
   appeal: boolean;
   severe: number;
+  /** Аномальный кейс (задача 2.2). */
+  anomaly?: boolean;
   aiAction: Decision;
   aiConfidence: number;
   aiReason: string;
@@ -193,9 +199,13 @@ export interface EndInfo {
   rankTitle: string;
   reason: string;
   quote: string;
-  firedCause?: "safety" | "trust" | "revenue";
+  firedCause?: "safety" | "trust" | "revenue" | "director";
   sponsorsRemoved: number;
   escalations: number;
+  /** Аномалии, найденные за ранн (задача 2.2). */
+  anomalies: number;
+  /** Статус Клерка-9000 на конец ранна (задача 2.1). */
+  clerkStatus: string;
   /** Игровая дата смены — её HR-бот печатает в увольнительном письме. */
   inGameDate: string;
   lastCaseFatal: boolean;
@@ -236,6 +246,12 @@ export interface GameSnapshot {
   activeEvent: { id: EventType; title: string; shortTitle: string; description: string; icon: string } | null;
   coffeeLeft: number;
   coffeeCapacity: number;
+  /** Дуга Клерка-9000 (задача 2.1): настроение/статус за ранн. */
+  clerk: ClerkArcStatus;
+  /** Секретные режимы, активные в текущем ранне (задача 2.3). */
+  secrets: SecretState;
+  /** Какие секреты уже найдены игроком (сохраняются между запусками). */
+  secretsFound: SecretId[];
   ownedUpgrades: UpgradeId[];
   ownedUpgradeDetails: UpgradeDef[];
   upgradeChoices: UpgradeDef[];
@@ -245,6 +261,8 @@ export interface GameSnapshot {
   /** Удалений/эскалаций за текущую смену — вход для комедийных эффектов сцены (1.3). */
   actionCounts: Record<Decision, number>;
   prShieldReady: boolean;
+  /** Аномалии, найденные за ранн (задача 2.2). */
+  anomaliesFound: number;
   muted: boolean;
   runId: number;
   pausedByBlur: boolean;
@@ -276,12 +294,20 @@ export type GameEffectType =
   | "gameover"
   | "start"
   | "tick"
+  | "clerk"
+  | "anomaly"
+  | "secret"
+  | "directorOverride"
   | "ui";
 
 export interface GameEffect {
   type: GameEffectType;
   decision?: Decision;
   correct?: boolean;
+  /** Для эффекта "clerk": текущее состояние настроения дуги (2.1). */
+  mood?: ClerkMood;
+  /** Для эффекта "secret": какой секрет открыт (2.3). */
+  secret?: SecretId;
 }
 
 export const ACTION_LABELS: Record<Decision, string> = {
@@ -295,3 +321,15 @@ export const ACTION_STAMPS: Record<Decision, string> = {
   remove: "УДАЛЕНО",
   escalate: "В ЭСКАЛАЦИЮ",
 };
+
+/** Секретные комбо-ввода титульного экрана (задача 2.3). */
+export type SecretId = "clerkUnstable" | "directorMode" | "retro1999";
+
+export interface SecretState {
+  /** «Клерк на грани»: советы врут чаще, но очки ×1.2. */
+  clerkUnstable: boolean;
+  /** «Режим директора»: автовсе «Одобрено», выручка −5/сек, мемный gameover ≤30 с. */
+  directorMode: boolean;
+  /** Ретро-палитра сцены «Стажировка 1999». */
+  retro1999: boolean;
+}
