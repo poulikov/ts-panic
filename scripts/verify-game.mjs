@@ -228,7 +228,7 @@ const letterReport = await page.evaluate(async () => {
     const snap = dbg.snapshot();
     if (snap.phase === "gameover" || snap.phase === "victory") break;
     if (snap.phase === "dayEnd") {
-      dbg.chooseFirstUpgrade();
+      dbg.quickPickUpgrade();
     } else if (snap.phase === "playing" && snap.current && !snap.feedback) {
       const target = snap.current.action;
       const before = snap.totalDecisions;

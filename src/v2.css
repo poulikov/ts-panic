@@ -287,3 +287,22 @@
 .promotion-order { display: flex; gap: 9px; align-items: flex-start; margin: 8px 0; padding: 9px 11px; border-radius: 10px; border: 1px solid rgba(255,200,87,0.35); background: rgba(255,200,87,0.08); }
 .promotion-order svg { flex: 0 0 auto; margin-top: 2px; color: #ffc857; }
 .promotion-order p { margin: 0; font-size: 12px; line-height: 1.45; color: #e8edf4; }
+
+/* 4.3 — дерево апгрейдов (3 ветки × 4 узла, покупка за очки повышений) */
+.upgrade-tree { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 8px 0 12px; }
+.tree-branch { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.02); }
+.tree-branch-head { display: flex; gap: 8px; align-items: flex-start; padding-bottom: 4px; border-bottom: 1px dashed rgba(255,255,255,0.1); }
+.tree-branch-head svg { flex: 0 0 auto; margin-top: 2px; color: #4dd6e5; }
+.tree-branch-head strong { display: block; font-size: 12.5px; }
+.tree-branch-head small { display: block; font-size: 11px; color: #9aa3b0; }
+.tree-nodes { display: flex; flex-direction: column; gap: 5px; }
+.tree-node { display: flex; gap: 8px; align-items: flex-start; width: 100%; text-align: left; padding: 7px 8px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.03); color: inherit; cursor: pointer; }
+.tree-node:hover:not(:disabled) { border-color: rgba(77,214,229,0.45); background: rgba(77,214,229,0.08); }
+.tree-node:disabled { cursor: default; opacity: 0.55; }
+.tree-node.is-owned { border-color: rgba(83,230,165,0.45); background: rgba(83,230,165,0.08); opacity: 1; }
+.tree-node.is-locked { filter: grayscale(0.6); }
+.tree-node-icon { flex: 0 0 auto; margin-top: 1px; color: #4dd6e5; }
+.tree-node-body strong { display: block; font-size: 12px; line-height: 1.25; }
+.tree-node-body small { display: block; font-size: 10.5px; color: #9aa3b0; line-height: 1.35; }
+.tree-node-cost { margin-left: auto; font-size: 11px; font-variant-numeric: tabular-nums; color: #ffc857; }
+.upgrade-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }

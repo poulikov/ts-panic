@@ -205,6 +205,9 @@ export function TitleScreen({
             <i className="profile-fill" style={{ transform: `scaleX(${Math.max(0, Math.min(1, snap.profile.progress))})` }} />
           </div>
           <div className="profile-stats">
+            <span title={snap.lastBuild.length ? snap.lastBuild.join(", ") : "Узлы покупаются за очки повышений на экране между сменами."}>
+              Прошлый билд: <b>{snap.lastBuild.length || 0} узлов</b>
+            </span>
             <span>Ранов: <b>{snap.profile.stats.runsCompleted}</b></span>
             <span>Точность: <b>{snap.profile.stats.decisions ? Math.round((snap.profile.stats.correctDecisions / snap.profile.stats.decisions) * 100) : 0}%</b></span>
             <span>Аномалий: <b>{snap.profile.stats.anomaliesFound}</b></span>
@@ -491,15 +494,15 @@ export function ManualModal({
   );
 }
 
-const UPGRADE_ICONS_SHORTCUT = ["1", "2", "3"];
-
 export function DayEndModal({
   snap,
-  onChooseUpgrade,
+  onBuyUpgrade,
+  onQuickPick,
   onSkipUpgrade,
 }: {
   snap: GameSnapshot;
-  onChooseUpgrade: (id: UpgradeId) => void;
+  onBuyUpgrade: (id: UpgradeId) => void;
+  onQuickPick: () => void;
   onSkipUpgrade: () => void;
 }) {
   const stats = snap.dayStats;
@@ -603,31 +606,53 @@ export function DayEndModal({
           </>
         )}
 
-        {snap.upgradeChoices.length > 0 ? (
-          <>
-            <h3 className="upgrade-heading">Выбери 1 апгрейд бесплатно (или клавиши 1–3):</h3>
-            <PerformanceReport snap={snap} nickname={storage.get<string>("nickname", "Стажёр №404")} variant="day" />
-            <div className="upgrade-grid">
-              {snap.upgradeChoices.map((upgrade, index) => (
-                <button key={upgrade.id} type="button" className="upgrade-card" onClick={() => onChooseUpgrade(upgrade.id)}>
-                  <span className="upgrade-number">{UPGRADE_ICONS_SHORTCUT[index]}</span>
-                  <span className="upgrade-icon-wrap"><GameIcon name={upgrade.icon} size={28} /></span>
-                  <span className="upgrade-tag">{upgrade.tag}</span>
-                  <strong>{upgrade.title}</strong>
-                  <p>{upgrade.description}</p>
-                  <span className="upgrade-cta">Взять в смену <GameIcon name="ChevronRight" size={17} /></span>
-                </button>
-              ))}
+        {/* Дерево апгрейдов (4.3): 3 ветки по 4 узла, покупка за очки повышений. */}
+        <h3 className="upgrade-heading">Дерево модернизации — {snap.upgradeTree.points} очков повышений:</h3>
+        <div className="upgrade-tree">
+          {snap.upgradeTree.branches.map((branch) => (
+            <div key={branch.id} className="tree-branch">
+              <div className="tree-branch-head">
+                <GameIcon name={branch.icon} size={16} />
+                <div>
+                  <strong>{branch.title}</strong>
+                  <small>{branch.subtitle}</small>
+                </div>
+              </div>
+              <div className="tree-nodes">
+                {branch.nodes.map((node) => {
+                  const locked = !node.owned && !node.buyable;
+                  return (
+                    <button
+                      key={node.id}
+                      type="button"
+                      className={`tree-node${node.owned ? " is-owned" : ""}${locked ? " is-locked" : ""}`}
+                      disabled={node.owned || locked || !node.affordable}
+                      onClick={() => onBuyUpgrade(node.id)}
+                      title={node.owned ? "Уже куплено" : locked ? "Сначала предыдущий узел ветки" : node.affordable ? node.description : `Нужно ${node.cost} очков`}
+                    >
+                      <span className="tree-node-icon"><GameIcon name={node.icon} size={18} /></span>
+                      <span className="tree-node-body">
+                        <strong>{node.title}</strong>
+                        <small>{node.description}</small>
+                      </span>
+                      <span className="tree-node-cost">{node.owned ? "куплено" : `${node.cost}`}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </>
-        ) : (
-          <div className="upgrade-empty-box">
-            <p>Все 8 апгрейдов уже в твоём арсенале — ты собрал полный киберпанк-модернизацию офиса.</p>
-            <button type="button" className="btn btn-primary btn-hero" onClick={onSkipUpgrade} autoFocus>
-              Идти дальше: уровень {snap.day + 1} <kbd>Space</kbd>
-            </button>
-          </div>
-        )}
+          ))}
+        </div>
+
+        <div className="upgrade-actions">
+          <button type="button" className="btn btn-primary btn-hero" onClick={onQuickPick}>
+            Быстрый выбор <kbd>1–3</kbd>
+          </button>
+          <button type="button" className="btn" onClick={onSkipUpgrade}>
+            Пропустить: уровень {snap.day + 1} <kbd>Space</kbd>
+          </button>
+        </div>
+        <PerformanceReport snap={snap} nickname={storage.get<string>("nickname", "Стажёр №404")} variant="day" />
 
         {snap.ownedUpgradeDetails.length > 0 && (
           <div className="owned-upgrades-line">

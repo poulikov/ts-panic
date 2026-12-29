@@ -22,7 +22,8 @@ declare global {
       decide: (action: Decision) => void;
       solveCurrent: (correct?: boolean) => void;
       completeDay: () => void;
-      chooseFirstUpgrade: () => void;
+      /** «Быстрый выбор» узла дерева апгрейдов (4.3). */
+      quickPickUpgrade: () => void;
       scan: () => void;
       coffee: () => void;
       pause: () => void;
@@ -96,8 +97,11 @@ export const gameActions = {
   goTitle(): void {
     session?.model.goTitle();
   },
-  chooseUpgrade(id: UpgradeId): void {
-    session?.model.chooseUpgrade(id);
+  buyUpgrade(id: UpgradeId): void {
+    session?.model.buyUpgrade(id);
+  },
+  quickPickUpgrade(): void {
+    session?.model.quickPickUpgrade();
   },
   skipUpgrade(): void {
     session?.model.skipUpgrade();
@@ -319,10 +323,9 @@ export function startGame(canvas: HTMLCanvasElement, hooks: GameShellHooks): voi
 
     if (model.phase === "dayEnd") {
       if (!e.repeat && (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3")) {
-        const index = Number(e.code.slice(-1)) - 1;
-        const choice = model.upgradeChoices[index];
-        if (choice) model.chooseUpgrade(choice.id);
-      } else if (!e.repeat && (e.code === "Space" || e.code === "Enter") && model.upgradeChoices.length === 0) {
+        // Быстрый выбор узлов дерева: 1..3 — самый дешёвый доступный узел.
+        model.quickPickUpgrade();
+      } else if (!e.repeat && (e.code === "Space" || e.code === "Enter")) {
         model.skipUpgrade();
       }
       return;
@@ -399,10 +402,7 @@ export function startGame(canvas: HTMLCanvasElement, hooks: GameShellHooks): voi
       }
       emitCurrentSnapshot();
     },
-    chooseFirstUpgrade: () => {
-      const choice = model.upgradeChoices[0];
-      if (choice) model.chooseUpgrade(choice.id);
-    },
+    quickPickUpgrade: () => model.quickPickUpgrade(),
     scan: () => model.scanContext(),
     coffee: () => model.useCoffee(),
     pause: () => model.pause(false),

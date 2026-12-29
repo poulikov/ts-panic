@@ -204,7 +204,7 @@ describe("4.1 профиль: модель начисляет XP", () => {
       if (model.current) model.decide(model.current.action);
       step(model, 0.5);
     }
-    if (model.phase === "dayEnd") model.chooseUpgrade(model.upgradeChoices[0].id);
+    if (model.phase === "dayEnd") model.quickPickUpgrade();
   }
 
   /** Пройти Карьеру до экрана развилки и выбрать финал. */

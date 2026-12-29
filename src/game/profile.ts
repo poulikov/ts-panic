@@ -28,6 +28,10 @@ export interface ProfileStats {
   finaleRuns: number;
   /** Пройдено ранов. */
   runsCompleted: number;
+  /** Очки повышений — валюта дерева апгрейдов (задача 4.3). */
+  promotionPoints: number;
+  /** Купленные узлы прошлого билда (задача 4.3: «прошлый билд» на титуле). */
+  lastBuild: string[];
 }
 
 export interface ProfileState {
@@ -49,6 +53,8 @@ export function createProfile(): ProfileState {
       anomaliesFound: 0,
       finaleRuns: 0,
       runsCompleted: 0,
+      promotionPoints: 0,
+      lastBuild: [],
     },
     seenEndings: [],
   };
@@ -151,6 +157,8 @@ export function loadProfile(storage: ProfileStorage): ProfileState {
       anomaliesFound: num(stats.anomaliesFound, 0),
       finaleRuns: num(stats.finaleRuns, 0),
       runsCompleted: num(stats.runsCompleted, 0),
+      promotionPoints: num(stats.promotionPoints, 0),
+      lastBuild: Array.isArray(stats.lastBuild) ? stats.lastBuild.filter((x): x is string => typeof x === "string") : [],
     },
     seenEndings: Array.isArray(obj.seenEndings) ? obj.seenEndings.filter((x): x is string => typeof x === "string") : [],
   };

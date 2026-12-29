@@ -39,8 +39,9 @@ import { ACHIEVEMENTS, CORPORATE_EVENTS, DAYS, MANAGER_QUIPS, MODE_DEFS, PACT_MU
 import { AUTHORS } from "./scenarios";
 import { ALL_SCENARIOS as SCENARIOS } from "./scenarios-v2";
 import { storage } from "./storage";
-import { applyRun, loadProfile, rankFor, type ProfileState, type RankInfo, type RunOutcome } from "./profile";
+import { applyRun, loadProfile, rankFor, saveProfile, type ProfileState, type RankInfo, type RunOutcome } from "./profile";
 import { RANK_DEFS, hasMechanic, rankDetailFor, promotionOrderText, type RankWithPerk } from "./ranks";
+import { BRANCHES, NODE_MAP, UPGRADE_TREE, branchNodes, canBuyNode, shiftPoints } from "./upgradeTree";
 import type {
   AchievementDef,
   CaseInstance,
@@ -251,6 +252,8 @@ export class TrustGameModel {
   private directorTime = 0;
   /** Приказ о повышении (4.2): показывается на dayEnd-экране после роста XP. */
   private promotionOrder: string | null = null;
+  /** Очки повышений — валюта дерева апгрейдов (4.3); копятся в профиле. */
+  private promotionPoints = 0;
   /** Найденные секреты между запусками (индикатор «секрет открыт»). */
   private foundSecrets: SecretId[] = loadFoundSecrets(storage);
   /** Аномалий за текущую смену — не больше одной (задача 2.2). */
@@ -431,6 +434,9 @@ export class TrustGameModel {
     this.totalDecisions = 0;
     this.ownedUpgrades = [];
     this.upgradeChoices = [];
+    // Очки повышений копятся в профиле (4.3), но не переносим купленные узлы:
+    // билд каждого рана играется заново, «прошлый билд» виден на титульном экране.
+    this.promotionPoints = this.profile.stats.promotionPoints;
     this.endInfo = null;
     this.lastResolvedCase = null;
     this.lastResolvedStamp = "timeout";
@@ -485,6 +491,8 @@ export class TrustGameModel {
     // Дуга Клерка копится за ранн, а не за смену: не сбрасываем здесь (2.1).
     this.coffeeCapacity = (this.hasMechanic("coffee") ? 4 : 2) + (this.pact === "tightSla" ? 2 : 0);
     this.coffeeLeft = this.coffeeCapacity;
+    // «Поток дедлайнов» (4.3, coffee/tier3): +1 чашка за каждую закрытую смену (до 6).
+    if (this.hasUpgrade("deadlineFlow")) this.coffeeLeft = Math.min(6, this.coffeeLeft + 1);
     this.coffeeTimeLeft = 0;
     this.scannerCooldown = 0;
     this.scannerMax = this.hasMechanic("scanner") ? 2 : 4;
@@ -776,9 +784,15 @@ export class TrustGameModel {
     } else {
       this.totalDecisions += 1;
       this.dayProcessed += 1;
-      this.streak = 0;
+      if (this.streak > 0 && this.hasUpgrade("steadyHands") && this.streak < 3) {
+        // «Уверенные руки» (4.3, coffee/tier2): первый промах смены не обнуляет комбо.
+        this.streak = Math.min(this.streak, 2);
+      } else {
+        this.streak = 0;
+      }
       kind = "bad";
-      if (auditFlash) this.auditMistakes += 1;
+      // «Линза аудита» (4.3, узел scanner/tier3): ошибки аудита не считаются.
+      if (auditFlash && !this.hasUpgrade("auditLens")) this.auditMistakes += 1;
 
       if (timedOut) {
         title = "SLA сгорел — лента решила за вас";
@@ -1153,17 +1167,47 @@ export class TrustGameModel {
     this.emit();
   }
 
-  chooseUpgrade(id: UpgradeId): void {
+  /**
+   * Покупка узла дерева (4.3): списываются очки повышений, узел сохраняется
+   * в билд. Покупка строго по порядку ветки (canBuyNode).
+   *
+   * `free` — для сим-тестов и «быстрого выбора» без валюты (старый экран
+   * «3 случайных» удалён, но симуляции нужно чем-то закрывать dayEnd).
+   */
+  buyUpgrade(id: UpgradeId, free = false): void {
     if (this.phase !== "dayEnd") return;
-    if (!this.upgradeChoices.some((u) => u.id === id) || this.hasUpgrade(id)) return;
+    const node = NODE_MAP[id];
+    if (!node || !canBuyNode(this.ownedUpgrades, id)) return;
+    const cost = free ? 0 : node.cost;
+    if (cost < node.cost && !free) {
+      this.pushManager("Отдел кадров", "Не хватает очков повышений", `Нужно ${node.cost}, у вас ${this.promotionPoints}. Заработайте ещё — точность и бонусы смен идут в очки.`, "corporate");
+      this.emit();
+      return;
+    }
+    this.promotionPoints = Math.max(0, this.promotionPoints - cost);
+    this.profile.stats.promotionPoints = this.promotionPoints;
     this.ownedUpgrades.push(id);
+    this.profile.stats.lastBuild = [...this.ownedUpgrades];
+    saveProfile(storage, this.profile);
     this.applyDeltas({ safety: 5, trust: 5, revenue: 5 });
     this.onEffect({ type: "ui" });
     this.startDay(this.day + 1);
   }
 
+  /** «Быстрый выбор»: покупает самый дешёвый доступный узел за очки. */
+  quickPickUpgrade(): void {
+    const options = UPGRADE_TREE.filter((n) => canBuyNode(this.ownedUpgrades, n.id) && n.cost <= this.promotionPoints);
+    if (options.length === 0) {
+      this.skipUpgrade();
+      return;
+    }
+    options.sort((a, b) => a.cost - b.cost);
+    this.buyUpgrade(options[0].id);
+  }
+
+  /** Пропуск покупки: следующая смена без узла (очки повышений сохраняются). */
   skipUpgrade(): void {
-    if (this.phase !== "dayEnd" || this.upgradeChoices.length > 0) return;
+    if (this.phase !== "dayEnd") return;
     this.onEffect({ type: "ui" });
     this.startDay(this.day + 1);
   }
@@ -1174,7 +1218,12 @@ export class TrustGameModel {
     this.activeEvent = null;
     this.coffeeTimeLeft = 0;
     const avg = (this.metrics.safety + this.metrics.trust + this.metrics.revenue) / 3;
-    const bonusScore = Math.round(avg * 4 + this.dayCorrect * 30 + (this.mode === "endless" ? this.day * 40 : 0));
+    let bonusScore = Math.round(avg * 4 + this.dayCorrect * 30 + (this.mode === "endless" ? this.day * 40 : 0));
+    // «Доверие инвесторов» (4.3, pr/tier3): бонус смены +25%, шкалы полечнее.
+    if (this.hasUpgrade("investorTrust")) {
+      bonusScore = Math.round(bonusScore * 1.25);
+      this.applyDeltas({ safety: 4, trust: 4, revenue: 4 });
+    }
     this.score += bonusScore;
     this.dayStats = {
       day: this.day,
@@ -1218,8 +1267,13 @@ export class TrustGameModel {
       this.applyDeltas({ safety: 8, trust: 8, revenue: 8 });
     }
 
+    // Очки повышений за смену (4.3): точность + бонус смены.
+    this.promotionPoints += shiftPoints({ processed: this.dayProcessed, correct: this.dayCorrect, bonusScore });
+    this.profile.stats.promotionPoints = this.promotionPoints;
+    saveProfile(storage, this.profile);
+
     this.phase = "dayEnd";
-    this.upgradeChoices = shuffle(this.rng, UPGRADES.filter((u) => !this.hasUpgrade(u.id))).slice(0, 3);
+    this.upgradeChoices = [];
     if (this.score > this.bestScore) {
       this.bestScore = this.score;
       storage.set("bestScore", this.bestScore);
@@ -1352,6 +1406,7 @@ export class TrustGameModel {
     });
     const before = this.rank;
     this.profile = result.profile;
+    this.promotionPoints = this.profile.stats.promotionPoints;
     this.lastRunXp = { xpGained: result.xpGained, promoted: result.promoted, rankTitle: result.rank.title };
     if (result.promoted) {
       this.promotionOrder = promotionOrderText(before, rankDetailFor(this.profile.xp));
@@ -1745,6 +1800,27 @@ export class TrustGameModel {
         office: { ...this.rank.office },
       },
       promotionOrder: this.promotionOrder,
+      upgradeTree: {
+        points: this.promotionPoints,
+        owned: [...this.ownedUpgrades],
+        branches: BRANCHES.map((b) => ({
+          id: b.id,
+          title: b.title,
+          subtitle: b.subtitle,
+          icon: b.icon,
+          nodes: branchNodes(b.id).map((n) => ({
+            id: n.id,
+            title: n.title,
+            description: n.description,
+            icon: n.icon,
+            cost: n.cost,
+            owned: this.hasUpgrade(n.id),
+            buyable: canBuyNode(this.ownedUpgrades, n.id),
+            affordable: n.cost <= this.promotionPoints,
+          })),
+        })),
+      },
+      lastBuild: this.profile.stats.lastBuild.filter((id): id is UpgradeId => this.ownedUpgrades.includes(id as UpgradeId)),
       lastRunXp: this.lastRunXp ? { ...this.lastRunXp } : null,
       secrets: { ...this.secretsState },
       secretsFound: [...this.foundSecrets],

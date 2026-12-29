@@ -48,7 +48,7 @@ function playDay(model: TrustGameModel): void {
     if (model.current) solveCurrent(model);
     step(model, 0.5);
   }
-  if (model.phase === "dayEnd") model.chooseUpgrade(model.upgradeChoices[0]?.id ?? "context_scanner");
+  if (model.phase === "dayEnd") model.quickPickUpgrade();
 }
 
 /** Пройти все 5 дней Карьеры до экрана развилки. */
@@ -112,7 +112,7 @@ describe("3.1 story.ts — главы и флаги", () => {
       const seen: string[] = [];
       let guard = 0;
       while (model.phase !== "finale" && guard++ < 400) {
-        if (model.phase === "dayEnd") model.chooseUpgrade(model.upgradeChoices[0].id);
+        if (model.phase === "dayEnd") model.quickPickUpgrade();
         else if (model.phase === "playing") {
           if (model.current) {
             seen.push(model.current.templateId);
@@ -308,7 +308,7 @@ describe("3.4 season2.ts — правила меняются задним чис
     let seenPatched = 0;
     let guard = 0;
     while (seenPatched < 3 && guard++ < 200) {
-      if (model.phase === "dayEnd") model.chooseUpgrade(model.upgradeChoices[0].id);
+      if (model.phase === "dayEnd") model.quickPickUpgrade();
       else if (model.phase === "playing") {
         if (model.current && SEASON2_PATCH_MAP[model.current.ruleId]) {
           expect(model.current.action).toBe(SEASON2_PATCH_MAP[model.current.ruleId].newAction);

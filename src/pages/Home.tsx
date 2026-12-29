@@ -553,7 +553,7 @@ export default function Home() {
       {snap?.phase === "manual" && <ManualModal snap={snap} onClose={gameActions.closeManual} />}
 
       {snap?.phase === "dayEnd" && (
-        <DayEndModal snap={snap} onChooseUpgrade={gameActions.chooseUpgrade} onSkipUpgrade={gameActions.skipUpgrade} />
+        <DayEndModal snap={snap} onBuyUpgrade={gameActions.buyUpgrade} onQuickPick={gameActions.quickPickUpgrade} onSkipUpgrade={gameActions.skipUpgrade} />
       )}
 
       {snap && (snap.phase === "victory" || snap.phase === "gameover") && (

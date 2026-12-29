@@ -133,7 +133,12 @@ export type UpgradeId =
   | "legalBuff"
   | "adShield"
   | "hrCharm"
-  | "speedBonus";
+  | "speedBonus"
+  // Дерево апгрейдов (задача 4.3): 4 новых узла.
+  | "auditLens"
+  | "steadyHands"
+  | "deadlineFlow"
+  | "investorTrust";
 
 export interface UpgradeDef {
   id: UpgradeId;
@@ -288,6 +293,7 @@ export interface GameSnapshot {
   secretsFound: SecretId[];
   ownedUpgrades: UpgradeId[];
   ownedUpgradeDetails: UpgradeDef[];
+  /** @deprecated 4.3: выбор перенесён в дерево апгрейдов (`upgradeTree`). */
   upgradeChoices: UpgradeDef[];
   dayStats: DayStats | null;
   nextDayPreview: { day: number; title: string; subtitle: string; memo: string; newRules: RuleDef[] } | null;
@@ -309,6 +315,20 @@ export interface GameSnapshot {
   rank: RankStatus;
   /** Приказ о повышении, если должность выросла в этом ранне (4.2). */
   promotionOrder: string | null;
+  /** Дерево апгрейдов (4.3): ветки с узлами и покупкой за очки повышений. */
+  upgradeTree: {
+    points: number;
+    owned: UpgradeId[];
+    branches: Array<{
+      id: string;
+      title: string;
+      subtitle: string;
+      icon: string;
+      nodes: Array<{ id: UpgradeId; title: string; description: string; icon: string; cost: number; owned: boolean; buyable: boolean; affordable: boolean }>;
+    }>;
+  };
+  /** Прошлый билд для титульного экрана (4.3). */
+  lastBuild: UpgradeId[];
   /** Итоги последнего ранна для XP-начисления (задача 4.1). */
   lastRunXp: { xpGained: number; promoted: boolean; rankTitle: string } | null;
   muted: boolean;

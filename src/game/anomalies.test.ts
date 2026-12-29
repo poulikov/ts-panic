@@ -388,7 +388,7 @@ describe("балансовый сим: частота аномалий и дуг
         model.decide(pick);
       }
       step(model, 0.5);
-      if (model.phase === "dayEnd") model.chooseUpgrade(model.upgradeChoices[0]?.id ?? "context_scanner");
+      if (model.phase === "dayEnd") model.quickPickUpgrade();
       // Ошибочный игрок не должен умирать до конца смены: держим шкалы.
       if (wrongRate > 0 && model.phase === "playing") {
         model.metrics.safety = Math.max(model.metrics.safety, 60);

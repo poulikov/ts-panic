@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { COMEDY, comedyReady, comedyTriggered, revenueCrisis, slaPanic } from "./comedy";
 import { TrustGameModel } from "./model";
+import { UPGRADE_TREE, canBuyNode } from "./upgradeTree";
+
+/** Доступные к покупке узлы (дерево 4.3). */
+function buyable(model: TrustGameModel) {
+  const owned = model.getSnapshot().upgradeTree.owned;
+  return UPGRADE_TREE.filter((n) => canBuyNode(owned, n.id));
+}
 import { DAYS } from "./rules";
 import { ALL_SCENARIOS as SCENARIOS } from "./scenarios-v2";
 import type { Decision } from "./types";
@@ -142,17 +149,20 @@ describe("TrustGameModel", () => {
     expect(model.phase).toBe("playing");
   });
 
-  it("completes day into upgrade draft and applies chosen perk", () => {
+  it("completes day and buys the cheapest node of the tree", () => {
     const { model } = makeModel();
     const quota = DAYS[0].quota;
     while (model.phase === "playing" && model.dayProcessed < quota) {
       solveCurrent(model);
     }
     expect(model.phase).toBe("dayEnd");
-    expect(model.upgradeChoices.length).toBe(3);
+    // Старый экран «3 случайных» удалён (4.3): выбор — дерево узлов.
+    expect(model.upgradeChoices.length).toBe(0);
     expect(model.dayStats?.processed).toBe(quota);
-    const pick = model.upgradeChoices[0].id;
-    model.chooseUpgrade(pick);
+    const before = model.getSnapshot().upgradeTree.points;
+    expect(before).toBeGreaterThan(0);
+    const pick = buyable(model)[0].id;
+    model.buyUpgrade(pick, true);
     expect(model.phase).toBe("playing");
     expect(model.day).toBe(2);
     expect(model.hasUpgrade(pick)).toBe(true);
@@ -175,7 +185,7 @@ describe("TrustGameModel", () => {
     let guard = 0;
     while (model.phase !== "victory" && model.phase !== "gameover" && guard++ < 200) {
       if (model.phase === "dayEnd") {
-        model.chooseUpgrade(model.upgradeChoices[0].id);
+        model.quickPickUpgrade();
       } else if (model.phase === "finale") {
         // Развилка финала (3.2): тест проходит по ветке «скрыть улики» (доступна всегда).
         expect(model.chooseEnding("hideClerk")).toBe(true);
@@ -202,10 +212,12 @@ describe("TrustGameModel", () => {
     while (model.phase === "playing") solveCurrent(model);
     expect(model.phase).toBe("dayEnd");
     expect(model.metrics.safety).toBeGreaterThan(60); // break heals metrics
-    expect(model.upgradeChoices.length).toBe(3);
+    // 4.3: «3 случайных» заменены деревом, очков повышений должно хватить на узел.
+    expect(model.getSnapshot().upgradeTree.points).toBeGreaterThan(0);
+    expect(model.getSnapshot().upgradeTree.owned.length).toBe(0);
 
     const firstSla = model.getDayCfg(1).slaSeconds;
-    model.chooseUpgrade(model.upgradeChoices[0].id);
+    model.quickPickUpgrade();
     expect(model.day).toBe(2);
     expect(model.phase).toBe("playing");
     expect(model.getDayCfg(3).slaSeconds).toBeLessThan(firstSla);
@@ -260,7 +272,7 @@ describe("TrustGameModel", () => {
       let guard = 0;
       while (model.day <= 3 && guard++ < 80) {
         if (model.phase === "dayEnd") {
-          model.chooseUpgrade(model.upgradeChoices[0].id);
+          model.quickPickUpgrade();
         } else if (model.phase === "playing") {
           const c = model.current!;
           if (forkIds.has(c.templateId)) {
@@ -304,7 +316,7 @@ describe("TrustGameModel", () => {
     const model = new TrustGameModel({ onState: () => undefined, onEffect: () => undefined });
     model.startRun(321, "endless", "none");
     for (let i = 0; i < 16; i++) {
-      if (model.phase === "dayEnd") model.chooseUpgrade(model.upgradeChoices[0].id);
+      if (model.phase === "dayEnd") model.quickPickUpgrade();
       if (model.phase !== "playing") break;
       model.metrics.revenue = Math.max(model.metrics.revenue, 60);
       solveCurrent(model);
