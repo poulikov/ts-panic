@@ -2,9 +2,10 @@ import { mulberry32, pick, randInt, shuffle } from "./rng";
 import {
   ANOMALY_ACHIEVEMENTS,
   ANOMALY_CHANCE,
+  ANOMALY_GUARANTEED_AFTER,
   ANOMALY_MIN_PROCESSED,
   ANOMALY_REPORT_LINES,
-  ANOMALY_SCENARIOS,
+  pickAnomaly,
 } from "./anomalies";
 import {
   CLERK_ARC,
@@ -659,12 +660,16 @@ export class TrustGameModel {
     let kind: Feedback["kind"] = "good";
     let correct = !timedOut && action === c.action;
     // Совет Клерка на этой карточке и его отключённость (задача 2.1).
-    // Считаем «спором» только явное несогласие игрока с явной рекомендацией Клерка:
-    // молчание во время забастовки и нейтральные рекомендации дугу не двигают.
+    // «Спор» — явное согласие/несогласие игрока с уверенной рекомендацией Клерка.
+    // Промахи на неуверенных карточках (aiConfidence < DISPUTE_MIN_CONFIDENCE) в спор
+    // не засчитываются, но дугу всё равно двигают — иначе аккуратная игра никогда
+    // не доводит Клерка до забастовки (issue #25).
     const adviceSilent = isStriking(this.clerk);
-    const disputed = !adviceSilent && !timedOut && action !== null && c.aiConfidence >= 70;
+    const confidentAdvice = c.aiConfidence >= CLERK_ARC.DISPUTE_MIN_CONFIDENCE;
+    const disputed = !adviceSilent && !timedOut && action !== null && confidentAdvice;
     const adviceWrong = disputed && action !== c.action;
     const adviceRight = disputed && action === c.action;
+    const quietMiss = !adviceSilent && !correct && !disputed;
 
     const salesPressure = this.activeEvent?.def.id === "sales_pressure";
     const auditFlash = this.activeEvent?.def.id === "audit_flash";
@@ -829,6 +834,8 @@ export class TrustGameModel {
       rightAgainstAdvice: adviceWrong && correct,
       // Игрок доверился совету и не ошибся.
       followedAdvice: adviceRight && correct,
+      // Промах там, где уверенного совета Клерка не было (issue #25).
+      quietMiss,
       adviceSilent,
     });
 
@@ -1017,6 +1024,7 @@ export class TrustGameModel {
     wrongAgainstAdvice: boolean;
     rightAgainstAdvice: boolean;
     followedAdvice: boolean;
+    quietMiss?: boolean;
     adviceSilent: boolean;
   }): string {
     const trigger = processClerkDecision(this.clerk, input);
@@ -1342,15 +1350,20 @@ export class TrustGameModel {
   private pickTemplate(): { template: ScenarioTemplate; target: Decision } {
     const cfg = this.getDayCfg();
 
-    // Аномалии-пасхалки (2.2): ~4% спавна вместо обычного кейса, не больше одной на смену.
-    // «Не чаще 1 раза в смену» гарантируется счётчиком dayAnomalies, а не rng.
+    // Аномалии-пасхалки (2.2): спавн вместо обычного кейса с частотой ANOMALY_CHANCE,
+    // плюс страховка от неудачных сидов (issue #25): с ANOMALY_GUARANTEED_AFTER-го
+    // кейса смены аномалия гарантирована. Не больше одной на смену (dayAnomalies).
     if (this.canSpawnAnomaly()) {
-      const anomaly = pick(this.spawnRng, ANOMALY_SCENARIOS);
-      this.recentTemplateIds.push(anomaly.id);
-      // Цель спавна — инверсированное действие для патченных правил Сезона 2 (3.4).
-      const anomalyAction = this.mode === "season2" ? (season2ActionFor(anomaly.ruleId) ?? anomaly.action) : anomaly.action;
-      this.spawnCounts[anomalyAction] += 1;
-      return { template: anomaly, target: anomalyAction };
+      // В Сезоне 2 цель — инвертированное действие, но аномалия не привязана к
+      // патченному правилу, поэтому цель берётся базовая (иначе инвертированный
+      // кейс стал бы неразрешимым — см. #25).
+      const anomaly = pickAnomaly(this.spawnRng, null, this.recentTemplateIds);
+      if (anomaly) {
+        this.recentTemplateIds.push(anomaly.id);
+        const anomalyAction = this.mode === "season2" ? (season2ActionFor(anomaly.ruleId) ?? anomaly.action) : anomaly.action;
+        this.spawnCounts[anomalyAction] += 1;
+        return { template: anomaly, target: anomalyAction };
+      }
     }
 
     let pool = SCENARIOS.filter((s) => cfg.ruleIds.includes(s.ruleId));
@@ -1405,13 +1418,17 @@ export class TrustGameModel {
   }
 
   /**
-   * Можно ли сейчас подменить кейс аномалией. Частота ~4% и не больше одной на смену;
-   * обучение (первые 3 кейса Карьеры) и экраны вне playing исключены.
+   * Можно ли сейчас подменить кейс аномалией: не больше одной на смену, не в обучении
+   * (первые ANOMALY_MIN_PROCESSED кейсов), дальше — с частотой ANOMALY_CHANCE либо
+   * гарантированно с ANOMALY_GUARANTEED_AFTER-го кейса смены (страховка от сидов, #25).
+   * Бросок rng делается ровно один раз на кейс, чтобы не сдвигать общий поток спавна.
    */
   private canSpawnAnomaly(): boolean {
     if (this.dayAnomalies > 0) return false;
     if (this.dayProcessed < ANOMALY_MIN_PROCESSED) return false;
-    return this.spawnRng() < ANOMALY_CHANCE;
+    const roll = this.spawnRng();
+    if (roll < ANOMALY_CHANCE) return true;
+    return this.spawnIndexInDay >= ANOMALY_GUARANTEED_AFTER;
   }
 
   private makeInstance(t: ScenarioTemplate, preferredAction?: Decision): CaseInstance {

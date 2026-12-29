@@ -46,8 +46,30 @@ export const CLERK_ARC = {
   MOOD_STEP_WRONG: 5,
   /** Шаг настроения за «поспорил и оказался прав». */
   MOOD_STEP_RIGHT: 4,
-  /** Шаг настроения за кейс, где игрок согласился с Клерком. */
-  MOOD_STEP_FOLLOWED: 2,
+  /**
+   * Пассивный дрейф настроения: за каждые DRIFT_EVERY_CASES «тихих» кейсов
+   * (без спора с Клерком) настроение падает на этот шаг (issue #25).
+   * Подбор по симуляции 25 сидов: −1 раз в 5 кейсов даёт ≈ −11 за карьеру (5 смен,
+   * ~54 кейса), т.е. Клерк доходит до «начинает переживать» (порог 65) и остаётся
+   * жив; до забастовки «чистый» игрок не доходит — забастовка по настроению
+   * включается на длинных раннах и у игроков с ошибками.
+   */
+  MOOD_PASSIVE_DRIFT: 1,
+  /** Раз в сколько «тихих» кейсов настроение падает на MOOD_PASSIVE_DRIFT. */
+  DRIFT_EVERY_CASES: 5,
+  /**
+   * Настроение, при котором Клерк бастует, даже если игрок не спорил.
+   * Забастовка — ключевая реплика дуги; раньше она требовала 5 спор-промахов
+   * подряд и была недостижима для аккуратной игры (issue #25).
+   */
+  STRIKE_MOOD: 30,
+  /**
+   * Порог уверенности, ниже которого спор против совета Клерка тоже засчитывается.
+   * Раньше спором считался только случай с aiConfidence ≥ 70, но confidence в
+   * модели почти всегда ≥ 78, а промахи случаются именно на неуверенных кейсах —
+   * из-за этого забастовка была недостижима для аккуратной игры (#25).
+   */
+  DISPUTE_MIN_CONFIDENCE: 40,
 } as const;
 
 export interface ClerkQuip {
@@ -81,10 +103,12 @@ export interface ClerkState {
   rightAgainst: number;
   /** Подряд споров с правотой игрока. */
   rightRun: number;
-  /** Подряд промахов после спора с Клерком (триггер забастовки). */
+  /** Подряд промахов, которые Клерк мог бы предотвратить (спор или тихий промах). */
   disputedMissRun: number;
   /** Кейсов до конца забастовки. */
   strikeLeft: number;
+  /** Кейсов, обработанных без спора с Клерком (настроение дрейфует вниз). */
+  driftCases: number;
   /** Раз забастовок начато за ранн. */
   strikes: number;
   /** Сработавшие одноразовые триггеры (не повторять реплики). */
@@ -100,6 +124,7 @@ export function createClerkState(): ClerkState {
     rightRun: 0,
     disputedMissRun: 0,
     strikeLeft: 0,
+    driftCases: 0,
     strikes: 0,
     fired: {},
   };
@@ -114,6 +139,12 @@ export interface ClerkInput {
   followedAdvice: boolean;
   /** Совет был отключён (забастовка) — такие кейсы не влияют на счётчики. */
   adviceSilent: boolean;
+  /**
+   * Игрок промахнулся там, где уверенного совета Клерка не было (issue #25).
+   * Сейчас дуга обрабатывает такой кейс как пассивный — поле оставлено для
+   * будущих отдельных реплик Клерка на «тихие» промахи.
+   */
+  quietMiss?: boolean;
 }
 
 /** Реплики Клерка по состояниям настроения: ≥12 шт. на каждое состояние. */
@@ -274,19 +305,23 @@ export function processClerkDecision(state: ClerkState, input: ClerkInput): Cler
     state.missRun = 0;
     state.disputedMissRun = 0;
     state.mood += CLERK_ARC.MOOD_STEP_RIGHT;
-  } else if (input.followedAdvice) {
-    state.missRun = 0;
+  } else {
+    // Пассивный дрейф (issue #25): любой «тихий» кейс — согласие с Клерком, промах
+    // на неуверенной карточке или таймаут — копит дрейф настроения. Согласие
+    // больше не даёт растущего бонуса, иначе аккуратная игра вечно держала 100/100.
+    state.missRun = input.quietMiss ? state.missRun + 1 : 0;
+    state.worstMissRun = Math.max(state.worstMissRun, state.missRun);
     state.disputedMissRun = 0;
     state.rightRun = 0;
-    state.mood += CLERK_ARC.MOOD_STEP_FOLLOWED;
-  } else {
-    state.mood += 1;
+    state.driftCases += 1;
+    if (state.driftCases % CLERK_ARC.DRIFT_EVERY_CASES === 0) state.mood -= CLERK_ARC.MOOD_PASSIVE_DRIFT;
   }
 
   state.mood = clampMood(state.mood);
 
-  // Забастовка: 5 подряд промахов после спора с Клерком.
-  if (state.strikeLeft <= 0 && state.disputedMissRun >= CLERK_ARC.STRIKE_MISS_RUN) {
+  // Забастовка: 5 подряд промахов, которые Клерк мог бы предотвратить, ЛИБО
+  // настроение упало ниже STRIKE_MOOD (issue #25: иначе дуга не видна аккуратным игрокам).
+  if (state.strikeLeft <= 0 && (state.disputedMissRun >= CLERK_ARC.STRIKE_MISS_RUN || state.mood <= CLERK_ARC.STRIKE_MOOD)) {
     state.strikeLeft = CLERK_ARC.STRIKE_CASES;
     state.strikes += 1;
     state.mood = 0;
@@ -339,6 +374,7 @@ export function clerkStatusLine(state: ClerkState): string {
     `Промахов подряд против совета: ${state.missRun} (худший ${state.worstMissRun})`,
     `Споров в вашу пользу: ${state.rightAgainst}`,
     `Забастовок: ${state.strikes}`,
+    `Кейсов без спора: ${state.driftCases}`,
   ].join(" · ");
 }
 

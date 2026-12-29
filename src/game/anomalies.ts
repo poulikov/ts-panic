@@ -11,12 +11,24 @@
  */
 
 import type { ScenarioTemplate } from "./types";
+import { pick } from "./rng";
 
-/** Вероятность подмены обычного кейса аномалией. */
-export const ANOMALY_CHANCE = 0.04;
+/**
+ * Вероятность подмены обычного кейса аномалией.
+ * Поднята с 0.04 до 0.09 по итогам прогона (issue #25): при квоте ~18 кейсов/смена
+ * старое значение давало ~0.7 аномалии на смену и в большинстве Карьер-раннов 0 находок.
+ */
+export const ANOMALY_CHANCE = 0.09;
 
 /** Аномалии не спавнятся в обучении: там игрок ещё не знает правил. */
 export const ANOMALY_MIN_PROCESSED = 3;
+
+/**
+ * Страховка от «неудачных» сидов: если аномалия ещё не выпадала, то начиная с
+ * этого номера кейса смены она гарантирована (детерминированно, без «везения»).
+ * Для Карьеры/Сезона 2 это даёт ≥1 аномалию на смену, не больше одной за смену.
+ */
+export const ANOMALY_GUARANTEED_AFTER = 6;
 
 export const ANOMALY_SCENARIOS: ScenarioTemplate[] = [
   {
@@ -105,6 +117,35 @@ export const ANOMALY_ACHIEVEMENTS: Record<string, string> = {
   anomaly_clerk_code: "anomaly_clerk",
   anomaly_test_bot_404: "anomaly_404",
 };
+
+/**
+ * Есть ли у шаблона хотя бы одна версия под заданное действие.
+ * Нужно для Сезона 2 (issue #25): при инвертированных правилах базовый `action`
+ * шаблона уже не совпадает с верным действием, и «инвертированная» аномалия
+ * иначе может стать неразрешимой.
+ */
+export function templateSupports(t: ScenarioTemplate, action: string): boolean {
+  if (t.variants?.length) return t.variants.some((v) => v.action === action) || t.action === action;
+  return t.action === action;
+}
+
+/**
+ * Подбор аномалии под цель спавна. В режиме «базовые правила» возвращает
+ * исходное поведение (случайная аномалия). В Сезона 2 цель — инвертированное
+ * действие, поэтому подходят только шаблоны, у которых оно достижимо.
+ * Пустой массив = инвертированная аномалия невозможна, спавнить нечего.
+ */
+export function pickAnomaly(
+  rng: () => number,
+  target: string | null,
+  usedIds: readonly string[] = [],
+): ScenarioTemplate | null {
+  if (!target) return pick(rng, ANOMALY_SCENARIOS);
+  const matching = ANOMALY_SCENARIOS.filter((t) => templateSupports(t, target));
+  if (!matching.length) return null;
+  const fresh = matching.filter((t) => !usedIds.includes(t.id));
+  return pick(rng, fresh.length ? fresh : matching);
+}
 
 /** Мемный финальный текст для аномалий в отчёте смены. */
 export const ANOMALY_REPORT_LINES: Record<string, string> = {

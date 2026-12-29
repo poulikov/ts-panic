@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   ANOMALY_ACHIEVEMENTS,
   ANOMALY_CHANCE,
+  ANOMALY_GUARANTEED_AFTER,
+  ANOMALY_MIN_PROCESSED,
   ANOMALY_REPORT_LINES,
+  pickAnomaly,
+  templateSupports,
   ANOMALY_SCENARIOS,
 } from "./anomalies";
 import { TrustGameModel } from "./model";
@@ -64,8 +68,14 @@ describe("аномальные сценарии (задача 2.2)", () => {
     }
   });
 
-  it("частота спавна редкая (≤ 5%)", () => {
-    expect(ANOMALY_CHANCE).toBeLessThanOrEqual(0.05);
+  it("частота спавна редкая (≤ 12%)", () => {
+    // Порог поднят с 0.04 по issue #25: раньше пасхалки почти не попадались.
+    expect(ANOMALY_CHANCE).toBeGreaterThan(0);
+    expect(ANOMALY_CHANCE).toBeLessThanOrEqual(0.12);
+  });
+
+  it("страховка от неудачных сидов срабатывает позже минимального порога", () => {
+    expect(ANOMALY_GUARANTEED_AFTER).toBeGreaterThan(ANOMALY_MIN_PROCESSED);
   });
 });
 
@@ -198,6 +208,34 @@ describe("интеграция аномалий в ранне", () => {
     expect(model.anomaliesFound).toBe(anomaliesSeen);
   });
 
+  it("гарантированная аномалия появляется, даже если rng её не выбирал", () => {
+    // issue #25: страховка от «неудачных» сидов — с ANOMALY_GUARANTEED_AFTER-го кейса.
+    for (const seed of [11, 202, 3003]) {
+      const model = makeModel(seed, "endless");
+      let guard = 0;
+      while (model.phase === "playing" && guard++ < 300) {
+        if (!model.current) {
+          step(model, 1);
+          continue;
+        }
+        if (model.current.anomaly) break;
+        solveCurrent(model);
+      }
+      expect(model.current?.anomaly).toBe(true);
+    }
+  });
+
+  it("pickAnomaly отдаёт шаблон под цель (для Сезона 2) или null, если целей нет", () => {
+    const rng = () => 0.42;
+    expect(pickAnomaly(rng, null)?.id).toBeTruthy();
+    const all = ANOMALY_SCENARIOS.map((t) => ({ t, ok: templateSupports(t, "escalate") }));
+    if (all.some((x) => x.ok)) {
+      expect(pickAnomaly(rng, "escalate")?.id).toBeTruthy();
+    } else {
+      expect(pickAnomaly(rng, "escalate")).toBeNull();
+    }
+  });
+
   it("не больше одной аномалии в смене", () => {
     for (const seed of [1, 7, 99, 2024, 4096]) {
       const model = makeModel(seed);
@@ -325,5 +363,81 @@ describe("дуга Клерка в модели", () => {
     expect(typeof line).toBe("string");
     expect(line.length).toBeGreaterThan(10);
     expect(line).toContain("Настроение");
+  });
+});
+
+/**
+ * Балансовый сим (issue #25): прогоняем N сидов карьеры и «вечного» режима и
+ * требуем, что аномалии реально встречаются, а дуга Клерка доходит до забастовки
+ * у игрока, который ошибается. Без этого критерий «пасхалки попааются» проверялся
+ * только глазами — правки в ANOMALY_CHANCE/порогах его ломали незаметно.
+ */
+describe("балансовый сим: частота аномалий и дуга Клерка", () => {
+  function playRun(mode: "career" | "endless", seed: number, wrongRate: number, log = false) {
+    const model = makeModel(seed, mode);
+    let guard = 0;
+    while (model.phase !== "finale" && model.phase !== "gameover" && model.phase !== "victory" && guard < 20000) {
+      guard += 1;
+      if (model.current) {
+        const c = model.current;
+        const actions: Decision[] = ["keep", "remove", "escalate"];
+        // Детерминированный «промах» вместо Math.random, чтобы сим был воспроизводим.
+        // Ошибки идут пачками: забастовка требует серии промахов, одиночные не важны.
+        const miss = wrongRate > 0 && guard % 8 < Math.round(8 * wrongRate);
+        const pick: Decision = miss ? actions.find((a) => a !== c.action)! : c.action;
+        model.decide(pick);
+      }
+      step(model, 0.5);
+      if (model.phase === "dayEnd") model.chooseUpgrade(model.upgradeChoices[0]?.id ?? "context_scanner");
+      // Ошибочный игрок не должен умирать до конца смены: держим шкалы.
+      if (wrongRate > 0 && model.phase === "playing") {
+        model.metrics.safety = Math.max(model.metrics.safety, 60);
+        model.metrics.trust = Math.max(model.metrics.trust, 60);
+        model.metrics.revenue = Math.max(model.metrics.revenue, 60);
+      }
+    }
+    const snap = model.getSnapshot();
+    if (log) console.log(`  [sim] ${mode} seed=${seed} wrong=${wrongRate} phase=${model.phase} anomalies=${model.anomaliesFound} mood=${snap.clerk.mood} strikes=${snap.clerk.strikes} miss=${snap.clerk.missRun}`);
+    return { model, clerk: snap.clerk };
+  }
+
+  it("аномалии встречаются в каждой из 8 сидов карьеры", () => {
+    const found: number[] = [];
+    for (let seed = 1; seed <= 8; seed += 1) {
+      found.push(playRun("career", seed * 977, 0).model.anomaliesFound);
+    }
+    // Минимум по сидам не нулевой: страховка ANOMALY_GUARANTEED_AFTER работает.
+    expect(Math.min(...found)).toBeGreaterThan(0);
+    expect(found.reduce((a, b) => a + b, 0) / found.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("дуга Клерка доходит до забастовки при ошибках игрока", () => {
+    let strikes = 0;
+    const moods: number[] = [];
+    for (let seed = 1; seed <= 8; seed += 1) {
+      const run = playRun("career", seed * 977, 0.25, seed <= 2);
+      moods.push(run.clerk.mood);
+      if (run.clerk.strikes > 0) strikes += 1;
+    }
+    console.log("  moods", moods.join(","), "strikes", strikes);
+    expect(strikes).toBeGreaterThanOrEqual(4);
+  });
+
+  it("аккуратная игра не доводит Клерка до забастовки", () => {
+    for (let seed = 1; seed <= 8; seed += 1) {
+      expect(playRun("career", seed * 977, 0).clerk.strikes).toBe(0);
+    }
+  });
+
+  it("«вечный» режим даёт больше аномалий, чем карьера", () => {
+    let endless = 0;
+    let career = 0;
+    for (let seed = 1; seed <= 4; seed += 1) {
+      endless += playRun("endless", seed * 31, 0).model.anomaliesFound;
+      career += playRun("career", seed * 977, 0).model.anomaliesFound;
+      // «Вечный» длиннее карьеры по числу кейсов — отсюда больше пасхалок.
+      expect(endless).toBeGreaterThanOrEqual(career);
+    }
+    expect(endless).toBeGreaterThan(career);
   });
 });
