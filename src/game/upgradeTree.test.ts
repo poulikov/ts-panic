@@ -10,6 +10,7 @@ import {
   buildSummary,
   canBuyNode,
   shiftPoints,
+  SHIFT_POINTS_CAP,
 } from "./upgradeTree";
 import type { UpgradeId } from "./types";
 
@@ -93,6 +94,13 @@ describe("4.3 дерево: баланс типичной карьеры", () =>
     const sloppy = shiftPoints({ processed: 12, correct: 6, bonusScore: 200 });
     expect(perfect).toBeGreaterThan(sloppy);
     expect(shiftPoints({ processed: 0, correct: 0, bonusScore: 0 })).toBeGreaterThanOrEqual(0);
+  });
+
+  it("потолок очков за смену режет поздние уровни бесконечного режима", () => {
+    // Issue #23: 55 решений + большой бонус смены дают 320 > 300.
+    const raw = shiftPoints({ processed: 55, correct: 55, bonusScore: 500 });
+    expect(raw).toBeGreaterThan(SHIFT_POINTS_CAP);
+    expect(Math.min(SHIFT_POINTS_CAP, raw)).toBe(SHIFT_POINTS_CAP);
   });
 
   it("очки не уходят в минус: affordableCount считает в рамках бюджета", () => {

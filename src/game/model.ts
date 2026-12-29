@@ -41,7 +41,7 @@ import { ALL_SCENARIOS as SCENARIOS } from "./scenarios-v2";
 import { storage } from "./storage";
 import { applyRun, loadProfile, rankFor, saveProfile, type ProfileState, type RankInfo, type RunOutcome } from "./profile";
 import { RANK_DEFS, hasMechanic, rankDetailFor, promotionOrderText, type RankWithPerk } from "./ranks";
-import { BRANCHES, NODE_MAP, UPGRADE_TREE, branchNodes, canBuyNode, shiftPoints } from "./upgradeTree";
+import { BRANCHES, NODE_MAP, SHIFT_POINTS_CAP, UPGRADE_TREE, branchNodes, canBuyNode, shiftPoints } from "./upgradeTree";
 import {
   LOYALTY_FOR_HIDE_ENDING,
   clampLoyalty,
@@ -1269,11 +1269,19 @@ export class TrustGameModel {
       this.applyDeltas({ safety: 4, trust: 4, revenue: 4 });
     }
     this.score += bonusScore;
+    // Очки повышений за смену (4.3): точность + бонус смены, потолок 300.
+    // Потолок за смену (issue #23): 300 — узлы дерева остаются выбором даже
+    // в поздних уровнях бесконечного режима.
+    const shiftEarn = Math.min(SHIFT_POINTS_CAP, shiftPoints({ processed: this.dayProcessed, correct: this.dayCorrect, bonusScore }));
+    this.promotionPoints += shiftEarn;
     this.dayStats = {
       day: this.day,
       title: cfg.title,
       loyalty: this.loyalty.value,
       loyaltyBand: loyaltyBand(this.loyalty.value),
+      /** Очки повышений, заработанные за смену (4.3). */
+      pointsEarned: shiftEarn,
+      promotionPoints: this.promotionPoints,
       processed: this.dayProcessed,
       correct: this.dayCorrect,
       accuracy: this.dayProcessed ? Math.round((this.dayCorrect / this.dayProcessed) * 100) : 100,
@@ -1313,8 +1321,6 @@ export class TrustGameModel {
       this.applyDeltas({ safety: 8, trust: 8, revenue: 8 });
     }
 
-    // Очки повышений за смену (4.3): точность + бонус смены.
-    this.promotionPoints += shiftPoints({ processed: this.dayProcessed, correct: this.dayCorrect, bonusScore });
     this.profile.stats.promotionPoints = this.promotionPoints;
     saveProfile(storage, this.profile);
 

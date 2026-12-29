@@ -91,6 +91,14 @@ export const POINTS_PER_CORRECT = 5;
 export const POINTS_PER_SHIFT_BONUS = 12;
 export const POINTS_PERFECT_SHIFT = 20;
 
+/**
+ * Потолок очков повышений за одну смену (issue #23): иначе бесконечный режим
+ * раздувает валюту — 45 решений × 5 + бонус смены легко дают 300+, и узлы
+ * апгрейдов перестают быть выбором. Потолок делает поздние уровни endless
+ * «накопительными», а не бесплатными.
+ */
+export const SHIFT_POINTS_CAP = 300;
+
 export interface ShiftPointInput {
   processed: number;
   correct: number;

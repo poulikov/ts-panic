@@ -181,6 +181,9 @@ export interface DayStats {
   /** Лояльность на конец смены (4.4). */
   loyalty: number;
   loyaltyBand: string;
+  /** Очки повышений за смену и остаток (4.3). */
+  pointsEarned: number;
+  promotionPoints: number;
   processed: number;
   correct: number;
   accuracy: number;
