@@ -115,19 +115,34 @@ export function chapterForDay(day: number): StoryChapter {
 
 /**
  * Триггер улик за верный штамп. Возвращает текст фрагмента или null.
- * Вызывается только в Карьере; фрагменты копятся в ранне и уходят в «Дело Клерка» (3.3).
+ * Вызывается в Карьере и Сезоне 2 (issue #26): иначе игрок Сезона 2 доходит
+ * до финальной развилки с нулём улик и ветки exposeClerk/pressLeak закрыты.
+ * Фрагменты копятся в ранне и уходят в «Дело Клерка» (3.3).
+ *
+ * В Сезоне 2 текст тот же, но помечен: досье «Дела Клерка» не знает про инверсию
+ * кодекса, а игрок должен понимать, откуда фрагмент.
  */
-export function storyEvidenceFor(c: CaseInstance, action: Decision, correct: boolean): string | null {
+export function storyEvidenceFor(
+  c: CaseInstance,
+  action: Decision,
+  correct: boolean,
+  mode: "career" | "season2" = "career",
+): string | null {
   if (!correct) return null;
+  const suffix = mode === "season2" ? " [Сезон 2]" : "";
   switch (c.day) {
     case 3:
       if (c.aiConfidence >= 92 && c.ruleId === "privacy") {
-        return "Улика: совет Клерка совпал с верным решением на 92% уверенности — раньше, чем сканер открыл контекст.";
+        return (
+          "Улика: совет Клерка совпал с верным решением на 92% уверенности — раньше, чем сканер открыл контекст." + suffix
+        );
       }
       return null;
     case 4:
       if (c.ruleId === "satire" || c.ruleId === "context") {
-        return "Улика: в черновике отчёта правка Клерка — он предложил классифицировать пародию как «вредный дипфейк».";
+        return (
+          "Улика: в черновике отчёта правка Клерка — он предложил классифицировать пародию как «вредный дипфейк»." + suffix
+        );
       }
       return null;
     default:

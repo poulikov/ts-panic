@@ -46,7 +46,7 @@ export const ENDING_CHOICES: EndingChoice[] = [
       "Передать Legal и внутреннему аудиту все улики: Клерк модерировал других модераторов. Правильно — и опасно.",
     icon: "Gavel",
     available: (flags) => flags.evidenceFragments >= 2,
-    lockedHint: "Нужно минимум 2 фрагмента улик за забег (дни 3–4 Карьеры).",
+    lockedHint: "Нужно минимум 2 фрагмента улик за забег (дни 3–4 — Карьера и Сезон 2).",
   },
   {
     id: "pressLeak",
@@ -81,6 +81,19 @@ export interface EndingOutcome {
   achievementId: string | null;
   /** Строка эпилога, зависящая от флагов. */
   epilogue: string[];
+}
+
+/**
+ * Сезон 2 (issue #27): финал сыгран в режиме «Реформа кодекса». Титл и reason
+ * отличаются от Карьеры, иначе leaderboard-подпись одинакова для обоих режимов.
+ */
+const SEASON2_RANK_SUFFIX = "· Сезон 2";
+
+function season2Reason(reason: string, flags: StoryFlags): string {
+  return (
+    `Сезон 2: реформа кодекса проведена, финал сыгран на инвертированных правилах. ` +
+    `${reason} Фрагментов улик в досье Сезона 2: ${flags.evidenceFragments}.`
+  );
 }
 
 /** Эпилог: Ева, Дэн, Клерк, HR + вариации от флагов. 10–15 строк на каждый финал. */
@@ -206,16 +219,21 @@ export function attachEnding(
   choice: EndingId,
   flags: StoryFlags,
   clerk: Pick<ClerkState, "mood" | "strikes" | "rightAgainst">,
+  mode: "career" | "season2" = "career",
 ): EndInfo {
   const outcome = buildEnding(choice, flags, clerk);
+  const season2 = mode === "season2";
   return {
     ...endInfo,
     endingId: choice,
-    rankTitle: outcome.rankTitle,
+    // Развилка Сезона 2 (issue #27) получает свой титл и подпись: иначе строки
+    // leaderboard Карьеры и Сезона 2 неразличимы, хотя достижения разные.
+    rankTitle: season2 ? outcome.rankTitle + SEASON2_RANK_SUFFIX : outcome.rankTitle,
     title: outcome.title,
     quote: outcome.quote,
-    reason: outcome.reason,
+    reason: season2 ? season2Reason(outcome.reason, flags) : outcome.reason,
     epilogue: outcome.epilogue,
+    mode,
   };
 }
 

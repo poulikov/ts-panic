@@ -8,7 +8,7 @@ function reportInputFrom(snap: GameSnapshot, nickname: string, victoryOverride?:
   const victory = victoryOverride ?? Boolean(end?.victory);
   const accuracy = snap.totalDecisions ? Math.round((snap.correctCount / snap.totalDecisions) * 100) : 0;
   const progress =
-    snap.mode === "career"
+    snap.mode === "career" || snap.mode === "season2"
       ? `день ${snap.day}/5`
       : snap.mode === "endless"
         ? `перегрузка ${snap.day}`
@@ -34,6 +34,7 @@ function reportInputFrom(snap: GameSnapshot, nickname: string, victoryOverride?:
     clerkStatus: end?.clerkStatus,
     epilogue: end?.epilogue,
     endingId: end?.endingId,
+    endingMode: end?.mode,
   };
 }
 

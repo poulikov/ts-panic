@@ -942,7 +942,7 @@ export class TrustGameModel {
       lastCaseFatal: false,
       fatalCard: null,
     };
-    this.endInfo = attachEnding(baseEnd, choice, this.storyFlags, this.clerk);
+    this.endInfo = attachEnding(baseEnd, choice, this.storyFlags, this.clerk, this.mode === "season2" ? "season2" : "career");
     if (this.mode === "career") this.unlockAchievement("career_win");
     if (this.mode === "season2") this.unlockAchievement("season2_win");
     this.finalePending = false;
@@ -968,8 +968,11 @@ export class TrustGameModel {
    * Фрагменты детерминированы правилами (без rng), поэтому сид гарантирует одинаковую арку.
    */
   private collectStoryEvidence(c: CaseInstance, action: Decision | null, correct: boolean): string {
-    if (this.mode !== "career" || !correct || !action) return "";
-    const fragment = storyEvidenceFor(c, action, correct);
+    // Улики собираются и в Карьере, и в Сезоне 2 (issue #26): иначе игрок Сезона 2
+    // доходит до развилки с 0 улик и ветки exposeClerk/pressLeak закрыты.
+    if (this.mode !== "career" && this.mode !== "season2") return "";
+    if (!correct || !action) return "";
+    const fragment = storyEvidenceFor(c, action, correct, this.mode);
     if (!isEvidenceFragment(fragment)) return "";
     this.storyFlags.evidenceFragments += 1;
     if (addFragment(this.clerkCase, fragment)) saveClerkCase(storage, this.clerkCase);

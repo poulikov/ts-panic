@@ -201,6 +201,8 @@ export interface EndInfo {
   quote: string;
   /** Выбранный финал Карьеры (задача 3.2). */
   endingId?: EndingId;
+  /** Режим, в котором сыгран финал (issue #27): карьера или Сезон 2. */
+  mode?: "career" | "season2";
   /** Эпилог-открытка о персонажах (задача 3.2), 10–15 строк. */
   epilogue?: string[];
   firedCause?: "safety" | "trust" | "revenue" | "director";

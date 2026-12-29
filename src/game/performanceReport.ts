@@ -29,6 +29,8 @@ export interface RunReportInput {
   epilogue?: string[];
   /** Выбранный финал (задача 3.2) — для подписи leaderboard. */
   endingId?: "hideClerk" | "exposeClerk" | "pressLeak";
+  /** Режим финала (issue #27): чтобы подпись leaderboard различала Карьеру и Сезон 2. */
+  endingMode?: "career" | "season2";
 }
 
 export interface RunReport {
@@ -158,7 +160,11 @@ export function buildRunReport(input: RunReportInput): RunReport {
 
   const employeeLine = `Сотрудник: ${input.nickname || "Стажёр №404"} · ${input.modeLabel} · ${progressLabel(input)}`;
   const lines = factLines(input);
-  if (input.endingId) lines.push(ENDING_LABELS[input.endingId]);
+  if (input.endingId) {
+    const label = ENDING_LABELS[input.endingId];
+    // Сезон 2 (issue #27) помечен: иначе строки рекордов Карьеры и Сезона 2 неразличимы.
+    lines.push(input.endingMode === "season2" ? `${label} · Сезон 2` : label);
+  }
   const stamp = input.victory ? "ПЕЧАТЬ: ОСТАВЛЕНО В ШТАТЕ" : "ПЕЧАТЬ: ШТАМП СНЯТ";
 
   const fullText = [

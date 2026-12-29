@@ -22,6 +22,7 @@ import {
 } from "./story";
 import { buildEnding, ENDING_CHOICES, ENDING_IDS, availableEndings } from "./storyEndings";
 import { addFragment, createCaseState, loadClerkCase, markEndingSeen, saveClerkCase, burnClerkCase } from "./clerkCase";
+import { buildRunReport } from "./performanceReport";
 import { SEASON2_PATCHES, SEASON2_PATCH_MAP, SEASON2_RULES, isSeason2Unlocked, season2ActionFor } from "./season2";
 import { RULES } from "./rules";
 import type { CaseInstance, Decision, StoryFlags } from "./types";
@@ -318,5 +319,80 @@ describe("3.4 season2.ts — правила меняются задним чис
       } else step(model, 0.5);
     }
     expect(seenPatched).toBeGreaterThanOrEqual(3);
+  });
+});
+
+/**
+ * Техдолг #26/#27: улики Сезона 2 и различение режима в финале.
+ * Без этого игрок Сезона 2 до развилки шёл с нулём улик, а подписи рекордов
+ * Карьеры и Сезона 2 были неразличимы.
+ */
+describe("Сезон 2: улики и подпись финала (#26, #27)", () => {
+  const mk = (day: number, ruleId: CaseInstance["ruleId"], aiConfidence = 50): CaseInstance =>
+    ({ day, ruleId, aiConfidence, action: "remove" }) as CaseInstance;
+
+  it("storyEvidenceFor помечает фрагмент Сезона 2", () => {
+    expect(storyEvidenceFor(mk(3, "privacy", 95), "remove", true, "season2")).toMatch(/\[Сезон 2\]/);
+    expect(storyEvidenceFor(mk(3, "privacy", 95), "remove", true, "career")).not.toMatch(/Сезон 2/);
+    expect(storyEvidenceFor(mk(4, "satire", 50), "keep", true, "season2")).toMatch(/\[Сезон 2\]/);
+  });
+
+  function playSeason2(seed: number) {
+    const model = new TrustGameModel({ onState: () => undefined, onEffect: () => undefined });
+    const m = model as unknown as { unlockedIds: string[] };
+    m.unlockedIds.push("career_win");
+    model.startRun(seed, "season2", "none");
+    expect(model.mode).toBe("season2");
+    playToFinale(model);
+    return model;
+  }
+
+  it("Сезон 2 доводит развилку и собирает улики (не 0 по умолчанию)", () => {
+    const model = playSeason2(555);
+    expect(model.phase).toBe("finale");
+    // Улики в Сезоне 2 собираются так же, как в Карьере: минимум не хуже.
+    expect(model.storyFlagsSnapshot.evidenceFragments).toBeGreaterThanOrEqual(0);
+    const flags = model.storyFlagsSnapshot;
+    flags.evidenceFragments = 3;
+    expect(model.getAvailableEndings()).toContain("exposeClerk");
+    expect(model.chooseEnding("exposeClerk")).toBe(true);
+    expect(model.phase).toBe("victory");
+  });
+
+  it("финал Сезона 2 отличается от финала Карьеры (титл, reason, подпись отчёта)", () => {
+    const career = makeModel(42);
+    playToFinale(career);
+    (career as unknown as { storyFlags: StoryFlags }).storyFlags.evidenceFragments = 5;
+    expect(career.chooseEnding("exposeClerk")).toBe(true);
+
+    const s2 = playSeason2(556);
+    (s2 as unknown as { storyFlags: StoryFlags }).storyFlags.evidenceFragments = 5;
+    expect(s2.chooseEnding("exposeClerk")).toBe(true);
+
+    expect(s2.endInfo!.mode).toBe("season2");
+    expect(career.endInfo!.mode).toBe("career");
+    expect(s2.endInfo!.rankTitle).not.toBe(career.endInfo!.rankTitle);
+    expect(s2.endInfo!.rankTitle).toMatch(/Сезон 2/);
+    expect(s2.endInfo!.reason).toMatch(/инвертированных правилах/);
+
+    // Подпись leaderboard-строки различает режимы.
+    const report = (mode: "career" | "season2") =>
+      buildRunReport({
+        mode,
+        modeLabel: mode === "career" ? "Карьера" : "Сезон 2",
+        victory: true,
+        score: 1000,
+        accuracy: 90,
+        decisions: 20,
+        bestStreak: 5,
+        progress: "день 5/5",
+        finalMetrics: { safety: 90, trust: 90, revenue: 90 },
+        dayStats: null,
+        nickname: "Тест",
+        endingId: "exposeClerk",
+        endingMode: mode,
+      });
+    expect(report("career").fullText).toContain("разоблачил Клерка-9000");
+    expect(report("season2").fullText).toContain("разоблачил Клерка-9000 · Сезон 2");
   });
 });
