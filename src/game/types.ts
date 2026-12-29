@@ -170,6 +170,9 @@ export interface EndInfo {
   rankTitle: string;
   reason: string;
   quote: string;
+  firedCause?: "safety" | "trust" | "revenue";
+  sponsorsRemoved: number;
+  escalations: number;
 }
 
 export interface GameSnapshot {

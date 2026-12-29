@@ -2894,3 +2894,82 @@ kbd {
     transition-duration: 1ms !important;
   }
 }
+
+/* ── HR Report (кадровый отчёт MegaCore) ──────────────────────────────────── */
+.hr-report {
+  margin: 14px 0;
+  padding: 14px 16px;
+  border: 1px dashed color-mix(in oklch, var(--c-mint) 45%, transparent);
+  border-radius: 12px;
+  background: color-mix(in oklch, var(--ink-900) 82%, var(--c-mint) 4%);
+  font-family: var(--font-mono);
+  text-align: left;
+}
+
+.hr-report-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--c-mint);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.hr-report-employee {
+  margin-top: 6px;
+  color: var(--muted-on-dark);
+  font-size: 11px;
+}
+
+.hr-report-lines {
+  margin: 8px 0 0;
+  padding: 0 0 0 18px;
+  color: var(--text-on-dark);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.hr-report-verdict {
+  margin: 10px 0 0;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  color: var(--text-on-dark);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.hr-report-verdict svg {
+  flex: none;
+  color: var(--c-amber);
+  translate: 0 2px;
+}
+
+.hr-report-stamp {
+  margin-top: 10px;
+  display: inline-block;
+  padding: 3px 10px;
+  border: 2px solid var(--c-coral);
+  border-radius: 6px;
+  color: var(--c-coral);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  rotate: -2deg;
+}
+
+.hr-report-actions {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hr-report-day {
+  margin: 10px 0 16px;
+}
+
+@media (max-width: 480px) {
+  .hr-report { padding: 12px; }
+  .hr-report-lines { font-size: 11px; }
+}

@@ -168,6 +168,8 @@ export class TrustGameModel {
   private auditMistakes = 0;
   private manualScansThisDay = 0;
   private actionCounts: Record<Decision, number> = { keep: 0, remove: 0, escalate: 0 };
+  private runSponsorsRemoved = 0;
+  private runEscalations = 0;
   private recentTemplateIds: string[] = [];
   private spawnIndexInDay = 0;
 
@@ -300,6 +302,8 @@ export class TrustGameModel {
     this.recentTemplateIds = [];
     this.spawnIndexInDay = 0;
     this.actionCounts = { keep: 0, remove: 0, escalate: 0 };
+    this.runSponsorsRemoved = 0;
+    this.runEscalations = 0;
     this.coffeeCapacity = (this.hasUpgrade("coffee") ? 4 : 2) + (this.pact === "tightSla" ? 2 : 0);
     this.coffeeLeft = this.coffeeCapacity;
     this.coffeeTimeLeft = 0;
@@ -500,6 +504,7 @@ export class TrustGameModel {
         deltas.safety = 1;
         deltas.revenue = 4;
       } else {
+        this.runEscalations += 1;
         if (this.hasUpgrade("legalBuff")) {
           deltas.safety = 7;
           deltas.trust = 4;
@@ -512,6 +517,7 @@ export class TrustGameModel {
       }
 
       if (c.sponsor && action === "remove") {
+        this.runSponsorsRemoved += 1;
         let penalty = salesPressure ? 16 : 8;
         if (this.hasUpgrade("adShield")) penalty = Math.ceil(penalty * 0.25);
         deltas.revenue = (deltas.revenue ?? 0) - penalty;
@@ -833,7 +839,16 @@ export class TrustGameModel {
       }
     }
 
-    this.endInfo = { victory, title, rankTitle, reason, quote } satisfies EndInfo;
+    this.endInfo = {
+      victory,
+      title,
+      rankTitle,
+      reason,
+      quote,
+      firedCause: victory ? undefined : (cause ?? "safety"),
+      sponsorsRemoved: this.runSponsorsRemoved,
+      escalations: this.runEscalations,
+    } satisfies EndInfo;
     if (this.score > this.bestScore) {
       this.bestScore = this.score;
       storage.set("bestScore", this.bestScore);

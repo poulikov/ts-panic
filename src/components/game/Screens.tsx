@@ -6,6 +6,7 @@ import { storage } from "@/game/storage";
 import { IS_STATIC_PAGES } from "@/lib/runtimeMode";
 import { GameIcon } from "./GameIcons";
 import { LeaderboardPanel } from "./LeaderboardPanel";
+import { PerformanceReport } from "./PerformanceReport";
 import { PostVisual } from "./PostVisual";
 
 const DEFAULT_NICKNAME = storage.get<string>("nickname", "Стажёр №404");
@@ -473,6 +474,7 @@ export function DayEndModal({
         {snap.upgradeChoices.length > 0 ? (
           <>
             <h3 className="upgrade-heading">Выбери 1 апгрейд бесплатно (или клавиши 1–3):</h3>
+            <PerformanceReport snap={snap} nickname={storage.get<string>("nickname", "Стажёр №404")} variant="day" />
             <div className="upgrade-grid">
               {snap.upgradeChoices.map((upgrade, index) => (
                 <button key={upgrade.id} type="button" className="upgrade-card" onClick={() => onChooseUpgrade(upgrade.id)}>
@@ -544,6 +546,8 @@ export function EndScreen({
           <div className="rank-title-banner">{end.rankTitle}</div>
           <p className="end-reason">{end.reason}</p>
           <blockquote>{end.quote}</blockquote>
+
+          <PerformanceReport snap={snap} nickname={nickname} variant="end" />
 
           <div className="end-stats-grid">
             <div><span>Счёт</span><strong>{snap.score.toLocaleString("ru-RU")}</strong></div>

@@ -1,0 +1,138 @@
+/**
+ * performanceReport.ts — «Кадровый отчёт MegaCore»: чистая генерация
+ * персонализированного HR-вердикта и текста для буфера обмена.
+ * Никаких DOM-зависимостей — тестируется в unit-тестах.
+ */
+
+export interface RunReportInput {
+  mode: "career" | "endless" | "daily";
+  modeLabel: string;
+  victory: boolean;
+  score: number;
+  accuracy: number; // 0–100
+  decisions: number;
+  bestStreak: number;
+  progress: string; // «день 3/5», «перегрузка 7», «Кейс дня 2026-12-29»
+  finalMetrics: { safety: number; trust: number; revenue: number };
+  dayStats: { processed: number; correct: number; accuracy: number; bestStreak: number } | null;
+  firedCause?: "safety" | "trust" | "revenue";
+  nickname: string;
+  dailyKey?: string;
+  rankTitle?: string;
+  sponsorsRemoved?: number;
+  escalations?: number;
+}
+
+export interface RunReport {
+  header: string;
+  employeeLine: string;
+  verdict: string;
+  lines: string[];
+  stamp: string;
+  fullText: string;
+}
+
+const HR_SIGNATURES = [
+  "Сара · People Team, HR-бот счастья",
+  "Грант · Бюджет, финансовый контроль",
+  "Роб · PR, пожарный по громкости",
+  "Кларк · Внутренний аудит, считает ваши промахи",
+];
+
+function pickBy<T>(list: T[], index: number): T {
+  return list[((index % list.length) + list.length) % list.length];
+}
+
+/** Вердикты по исходу забега. */
+const VICTORY_VERDICTS = [
+  "Совет директоров устроил внеплановый аплодисмент. Вы официально пугаете инвесторов.",
+  "Отдел кадров предложил вам бессрочную стажировку руководителя. Вы согласились не моргнув.",
+  "Ваш штамп включён в корпоративный музей рядом с кофемашиной Barista-9.",
+];
+
+const FIRING_VERDICTS: Record<NonNullable<RunReportInput["firedCause"]>, string[]> = {
+  safety: [
+    "Безопасность упала в ноль. Рекомендательный алгоритм теперь живёт вашей жизнью.",
+    "Слишком много опасного контента ушёл в рекомендации. Пресс-отдел уже печатает ваш портрет на мерче.",
+  ],
+  trust: [
+    "Доверие пользователей обнулилось. Петиция против вас собрала подписи уже без вас.",
+    "Вы удалили столько невинного, что кот-клиент MegaCore подал в трудовую инспекцию.",
+  ],
+  revenue: [
+    "Выручка — ноль. Бухгалтерия классифицировала вас как «инвестицию в тишину».",
+    "Казна пуста, отдел продаж поёт надгробные арии у вашего стола.",
+  ],
+};
+
+/** Вердикты по стилю игры (приоритетнее исхода, если сработали). */
+function styleVerdicts(input: RunReportInput): string[] {
+  const out: string[] = [];
+  const { accuracy, decisions, bestStreak, finalMetrics, sponsorsRemoved = 0, escalations = 0 } = input;
+  if (decisions >= 10 && accuracy === 100) out.push("Идеальная смена без единой петиции. HR-бот архивировал ваш профиль в «легенды».");
+  if (bestStreak >= 15) out.push(`Серия из ${bestStreak} правильных штампов подряд. Клерк-9000 подал на профсоюз ИИ.`);
+  if (finalMetrics.revenue <= 25) out.push("Выручка на грани вымирания: Finance уже продал ваш стул на Avito.");
+  if (finalMetrics.trust >= 90) out.push("Доверие пользователей почти абсолютное. Вам доверяют даже не читая контекст.");
+  if (finalMetrics.safety >= 90) out.push("Безопасность платформы под вашей защитой. Даже спамеры пишут вам соболезнования.");
+  if (accuracy < 50 && decisions >= 10) out.push("Точность ниже порога выживания стажёра. Legal проверял вашу клавиатуру на отпечатки.");
+  if (sponsorsRemoved >= 5) out.push(`Снято спонсорских постов: ${sponsorsRemoved}. Отдел продаж присвоил вам почётное звание «Враг квартации».`);
+  if (escalations >= 10) out.push(`Эскалаций: ${escalations}. Legal завёл на вас отдельное дело в трёхнедельную очередь.`);
+  if (sponsorsRemoved === 0 && escalations === 0 && decisions >= 8 && input.victory) out.push("Ни одной эскалации, ни одного снятого спонсора. Вы модерировали так, что даже Legal заскучал.");
+  return out;
+}
+
+/** Строки фактов для отчёта. */
+function factLines(input: RunReportInput): string[] {
+  const { accuracy, decisions, bestStreak, score, dayStats, finalMetrics, sponsorsRemoved = 0, escalations = 0 } = input;
+  const lines = [
+    `Точность штампов: ${accuracy}% (${decisions} решений)`,
+    `Лучшая серия без ошибок: ${bestStreak}`,
+    `Счёт: ${score.toLocaleString("ru-RU")} очков`,
+    `Итоговые шкалы: Безопасность ${finalMetrics.safety} · Доверие ${finalMetrics.trust} · Выручка ${finalMetrics.revenue}`,
+    `Снято рекламы: ${sponsorsRemoved} · Эскалаций: ${escalations}`,
+  ];
+  if (dayStats) {
+    lines.push(`Последняя смена: ${dayStats.correct}/${dayStats.processed} верно, бонус зачислен`);
+  }
+  return lines;
+}
+
+function progressLabel(input: RunReportInput): string {
+  if (input.mode === "career") return input.victory ? "Карьера: все 5 смен пройдены" : `Карьера: дошло до дня ${input.progress.replace("день ", "")}`;
+  if (input.mode === "endless") return `Бесконечная смена: перегрузка ${input.progress.replace("перегрузка ", "")}`;
+  return `Кейс дня ${input.dailyKey ?? input.progress}`;
+}
+
+/** Главная точка входа: собирает полный отчёт. */
+export function buildRunReport(input: RunReportInput): RunReport {
+  const style = styleVerdicts(input);
+  let verdict: string;
+  if (style.length > 0) {
+    verdict = style[0];
+  } else if (input.victory) {
+    verdict = pickBy(VICTORY_VERDICTS, input.score + input.bestStreak);
+  } else {
+    const cause = input.firedCause ?? "safety";
+    verdict = pickBy(FIRING_VERDICTS[cause], input.score + input.bestStreak + input.decisions);
+  }
+
+  const header = input.victory
+    ? "КАДРОВЫЙ ОТЧЁТ · MEGACORE · TRUST & SAFETY — БЕЗОПАСНО ЗАКРЫТ"
+    : "КАДРОВЫЙ ОТЧЁТ · MEGACORE · TRUST & SAFETY — ЭКСТРЕННОЕ УВОЛЬНЕНИЕ";
+
+  const employeeLine = `Сотрудник: ${input.nickname || "Стажёр №404"} · ${input.modeLabel} · ${progressLabel(input)}`;
+  const lines = factLines(input);
+  const stamp = input.victory ? "ПЕЧАТЬ: ОСТАВЛЕНО В ШТАТЕ" : "ПЕЧАТЬ: ШТАМП СНЯТ";
+
+  const fullText = [
+    header,
+    employeeLine,
+    ...lines,
+    `Вердикт HR: ${verdict}`,
+    `Подпись: ${pickBy(HR_SIGNATURES, input.score)}`,
+    stamp,
+    "— T&S PANIC, модерация в MegaCore — экстремальный спорт —",
+  ].join("\n");
+
+  return { header, employeeLine, verdict, lines, stamp, fullText };
+}
