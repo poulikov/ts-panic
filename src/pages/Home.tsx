@@ -232,6 +232,21 @@ export default function Home() {
               <MetricBar label="Безопасность" shortLabel="Безоп." value={snap.metrics.safety} tone="safety" />
               <MetricBar label="Доверие" shortLabel="Довер." value={snap.metrics.trust} tone="trust" />
               <MetricBar label="Выручка" shortLabel="Выручка" value={snap.metrics.revenue} tone="revenue" />
+              {/* Лояльность (4.4): скрыта до «пробуждения» — показываем заглушку. */}
+              {snap.loyalty.awakened ? (
+                <MetricBar label="Лояльность" shortLabel="Лояльн." value={snap.loyalty.value} tone="loyalty" />
+              ) : (
+                <div className="metric-block metric-loyalty" title="Отдел кадров ещё не раскрыл эту шкалу.">
+                  <div className="metric-label">
+                    <span className="metric-full-label">Лояльность</span>
+                    <span className="metric-short-label">???</span>
+                    <strong>—</strong>
+                  </div>
+                  <div className="metric-track">
+                    <div className="metric-fill metric-fill-hidden" />
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="top-actions">
@@ -586,7 +601,7 @@ function MetricBar({
   label: string;
   shortLabel: string;
   value: number;
-  tone: "safety" | "trust" | "revenue";
+  tone: "safety" | "trust" | "revenue" | "loyalty";
 }) {
   return (
     <div className={`metric-block metric-${tone} ${value <= 30 ? "metric-critical" : ""}`}>

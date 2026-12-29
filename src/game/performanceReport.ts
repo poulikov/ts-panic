@@ -31,6 +31,9 @@ export interface RunReportInput {
   endingId?: "hideClerk" | "exposeClerk" | "pressLeak";
   /** Режим финала (issue #27): чтобы подпись leaderboard различала Карьеру и Сезон 2. */
   endingMode?: "career" | "season2";
+  /** Лояльность корпорации (задача 4.4): строка «Отдел кадров отмечает вашу…». */
+  loyalty?: number;
+  loyaltyNote?: string;
 }
 
 export interface RunReport {
@@ -120,6 +123,7 @@ function factLines(input: RunReportInput): string[] {
     `Снято рекламы: ${sponsorsRemoved} · Эскалаций: ${escalations}`,
   ];
   if (anomalies > 0) lines.push(`Аномалии: ${anomalies} редких кейсов обработано вручную`);
+  if (typeof input.loyalty === "number" && input.loyaltyNote) lines.push(`Лояльность ${input.loyalty}: ${input.loyaltyNote}`);
   if (input.clerkStatus) lines.push(input.clerkStatus);
   if (dayStats) {
     lines.push(`Последняя смена: ${dayStats.correct}/${dayStats.processed} верно, бонус зачислен`);

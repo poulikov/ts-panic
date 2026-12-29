@@ -306,3 +306,8 @@
 .tree-node-body small { display: block; font-size: 10.5px; color: #9aa3b0; line-height: 1.35; }
 .tree-node-cost { margin-left: auto; font-size: 11px; font-variant-numeric: tabular-nums; color: #ffc857; }
 .upgrade-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+
+/* 4.4 — лояльность: четвёртая метрика и скрытая шкала до «пробуждения» */
+.metric-loyalty .metric-fill { background: linear-gradient(90deg, #b06bd6, #e0a3ff); }
+.metric-fill-hidden { background: repeating-linear-gradient(45deg, rgba(255,255,255,0.08) 0 6px, transparent 6px 12px); }
+.metric-loyalty.metric-critical .metric-fill { background: linear-gradient(90deg, #ff5f64, #ff9d7a); }

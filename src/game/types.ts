@@ -12,6 +12,16 @@ export interface Metrics {
   revenue: number;
 }
 
+/** Состояние лояльности корпорации (задача 4.4). */
+export interface LoyaltySnapshot {
+  value: number;
+  band: string;
+  bandTitle: string;
+  /** Шкала «пробуждена»: до этого не показываем numeric-значение. */
+  awakened: boolean;
+  hrNote: string;
+}
+
 export type RuleId =
   | "scam"
   | "clean"
@@ -168,6 +178,9 @@ export interface ManagerMessage {
 export interface DayStats {
   day: number;
   title: string;
+  /** Лояльность на конец смены (4.4). */
+  loyalty: number;
+  loyaltyBand: string;
   processed: number;
   correct: number;
   accuracy: number;
@@ -269,6 +282,8 @@ export interface GameSnapshot {
   quota: number;
   processed: number;
   metrics: Metrics;
+  /** Лояльность корпорации (4.4): скрыта до «пробуждения» на день 2. */
+  loyalty: LoyaltySnapshot;
   score: number;
   bestScore: number;
   streak: number;

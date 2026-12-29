@@ -35,6 +35,8 @@ function reportInputFrom(snap: GameSnapshot, nickname: string, victoryOverride?:
     epilogue: end?.epilogue,
     endingId: end?.endingId,
     endingMode: end?.mode,
+    loyalty: snap.loyalty.awakened ? snap.loyalty.value : undefined,
+    loyaltyNote: snap.loyalty.awakened ? snap.loyalty.bandTitle : undefined,
   };
 }
 

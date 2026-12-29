@@ -42,6 +42,16 @@ import { storage } from "./storage";
 import { applyRun, loadProfile, rankFor, saveProfile, type ProfileState, type RankInfo, type RunOutcome } from "./profile";
 import { RANK_DEFS, hasMechanic, rankDetailFor, promotionOrderText, type RankWithPerk } from "./ranks";
 import { BRANCHES, NODE_MAP, UPGRADE_TREE, branchNodes, canBuyNode, shiftPoints } from "./upgradeTree";
+import {
+  LOYALTY_FOR_HIDE_ENDING,
+  clampLoyalty,
+  createLoyalty,
+  eventPoolFor,
+  hrNoteFor,
+  loyaltyBand,
+  loyaltyDeltaFor,
+  type LoyaltyState,
+} from "./loyalty";
 import type {
   AchievementDef,
   CaseInstance,
@@ -176,6 +186,8 @@ export class TrustGameModel {
 
   day = 1;
   metrics: Metrics = { safety: 82, trust: 82, revenue: 76 };
+  /** Лояльность корпорации (4.4). */
+  private loyalty: LoyaltyState = createLoyalty();
   score = 0;
   bestScore = normalizeBestScore(storage.get<number>("bestScore", 0));
   streak = 0;
@@ -427,6 +439,7 @@ export class TrustGameModel {
     this.spawnRng = mulberry32((this.seed ^ 0x5f3759df) >>> 0);
     this.runId += 1;
     this.metrics = { safety: 82, trust: 82, revenue: 76 };
+    this.loyalty = createLoyalty();
     this.score = 0;
     this.streak = 0;
     this.bestStreak = 0;
@@ -886,6 +899,19 @@ export class TrustGameModel {
     this.lastResolvedCase = c;
     this.lastResolvedStamp = timedOut ? "timeout" : action!;
     this.applyDeltas(deltas);
+    // Лояльность (4.4): зависит от типа решения, спонсора и промаха.
+    // Первые 3 кейса первой смены Карьеры — обучение, лояльность не растёт.
+    const tutorialShift = this.mode === "career" && this.day === 1 && this.dayProcessed < 3;
+    if (action && !tutorialShift) {
+      this.changeLoyalty(
+        loyaltyDeltaFor({
+          correct,
+          action,
+          sponsor: Boolean(c.sponsor),
+          timedOut,
+        }),
+      );
+    }
     this.feedback = {
       id: this.feedbackCounter++,
       kind,
@@ -949,9 +975,17 @@ export class TrustGameModel {
     return had;
   }
 
-  /** Доступные действия развилки при текущих флагах (задача 3.2). */
+  /** Доступные действия развилки при текущих флагах (задача 3.2 + лояльность 4.4). */
   getAvailableEndings(): EndingId[] {
-    return availableEndings(this.storyFlags);
+    const list = availableEndings(this.storyFlags);
+    // Кросс-задача с 3.2 (issue #22): «Скрыть улики» требует высокой лояльности.
+    if (this.loyalty.value < LOYALTY_FOR_HIDE_ENDING) return list.filter((id) => id !== "hideClerk");
+    return list;
+  }
+
+  /** Лояльность корпорации (4.4): значение и диапазон для UI/тестов. */
+  get loyaltyValue(): number {
+    return this.loyalty.value;
   }
 
   /**
@@ -960,7 +994,7 @@ export class TrustGameModel {
    */
   chooseEnding(choice: EndingId): boolean {
     if (this.phase !== "finale" || !this.finalePending) return false;
-    if (!availableEndings(this.storyFlags).includes(choice)) return false;
+    if (!this.getAvailableEndings().includes(choice)) return false;
 
     noteFinaleRun(this.clerkCase);
     markEndingSeen(this.clerkCase, choice);
@@ -1088,10 +1122,20 @@ export class TrustGameModel {
     return "";
   }
 
+  /**
+   * Изменить лояльность (4.4). Вызывается только на уровне смены, поэтому
+   * приватные тестовые вызовы не нужны; наружу — геттер loyaltyValue.
+   */
   private applyDeltas(deltas: Partial<Metrics>): void {
     this.metrics.safety = clampMetric(this.metrics.safety + (deltas.safety ?? 0));
     this.metrics.trust = clampMetric(this.metrics.trust + (deltas.trust ?? 0));
     this.metrics.revenue = clampMetric(this.metrics.revenue + (deltas.revenue ?? 0));
+  }
+
+  /** Изменить лояльность (4.4) и «пробудить» шкалу после первого кейса. */
+  private changeLoyalty(delta: number): void {
+    this.loyalty.awakened = true;
+    this.loyalty.value = clampLoyalty(this.loyalty.value + delta);
   }
 
   private multiplierFor(streak: number): number {
@@ -1228,6 +1272,8 @@ export class TrustGameModel {
     this.dayStats = {
       day: this.day,
       title: cfg.title,
+      loyalty: this.loyalty.value,
+      loyaltyBand: loyaltyBand(this.loyalty.value),
       processed: this.dayProcessed,
       correct: this.dayCorrect,
       accuracy: this.dayProcessed ? Math.round((this.dayCorrect / this.dayProcessed) * 100) : 100,
@@ -1451,8 +1497,9 @@ export class TrustGameModel {
     let type: EventType;
     if (this.mode === "career" && this.day === 1) type = "sales_pressure";
     else {
-      const pool: EventType[] = ["ai_glitch", "sales_pressure", "prime_time", "audit_flash", "viral_spike"];
-      type = pick(this.caseRng, pool);
+      // Пул событий фильтруется лояльностью (4.4): высокая → прайм-тайм,
+      // низкая → аудит и давление отдела продаж.
+      type = pick(this.caseRng, eventPoolFor(this.loyalty.value));
     }
     const def = CORPORATE_EVENTS[type];
     this.activeEvent = { def, timeLeft: def.duration };
@@ -1762,6 +1809,13 @@ export class TrustGameModel {
       quota: cfg.quota,
       processed: this.processedInDay,
       metrics: { ...this.metrics },
+      loyalty: {
+        value: this.loyalty.value,
+        band: loyaltyBand(this.loyalty.value),
+        bandTitle: hrNoteFor(this.loyalty.value).replace("Отдел кадров отмечает вашу лояльность: ", ""),
+        awakened: this.loyalty.awakened,
+        hrNote: hrNoteFor(this.loyalty.value),
+      },
       score: this.score,
       bestScore: this.bestScore,
       streak: this.streak,
