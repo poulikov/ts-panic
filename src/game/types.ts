@@ -242,6 +242,8 @@ export interface GameSnapshot {
   dayStats: DayStats | null;
   nextDayPreview: { day: number; title: string; subtitle: string; memo: string; newRules: RuleDef[] } | null;
   endInfo: EndInfo | null;
+  /** Удалений/эскалаций за текущую смену — вход для комедийных эффектов сцены (1.3). */
+  actionCounts: Record<Decision, number>;
   prShieldReady: boolean;
   muted: boolean;
   runId: number;
@@ -252,6 +254,8 @@ export interface Telemetry {
   phase: Phase;
   slaRatio: number;
   slaLeft: number;
+  /** Удалений штампом «Удалить» за текущую смену — триггер комедийных эффектов сцены (1.3). */
+  dayRemovals: number;
   scannerCooldown: number;
   scannerRatio: number;
   coffeeActive: boolean;

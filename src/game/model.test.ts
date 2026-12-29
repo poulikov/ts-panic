@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { COMEDY, comedyReady, comedyTriggered, revenueCrisis, slaPanic } from "./comedy";
 import { TrustGameModel } from "./model";
 import { DAYS } from "./rules";
 import { ALL_SCENARIOS as SCENARIOS } from "./scenarios-v2";
@@ -306,5 +307,63 @@ describe("TrustGameModel", () => {
     }
     expect(model.unlockedIds).toContain("streak_15");
     expect(model.getSnapshot().achievements.some((a) => a.id === "streak_15")).toBe(true);
+  });
+});
+
+describe("comedy core (задача 1.3: пороги и кулдауны)", () => {
+  it("triggers shredder smoke only on every 10th removal of the shift", () => {
+    expect(comedyTriggered(1, COMEDY.SHRED_EVERY_REMOVALS, 0)).toBe(false);
+    expect(comedyTriggered(9, COMEDY.SHRED_EVERY_REMOVALS, 8)).toBe(false);
+    expect(comedyTriggered(10, COMEDY.SHRED_EVERY_REMOVALS, 9)).toBe(true);
+    // Один и тот же счётчик дважды не должен повторно дёргать эффект.
+    expect(comedyTriggered(10, COMEDY.SHRED_EVERY_REMOVALS, 10)).toBe(false);
+    expect(comedyTriggered(20, COMEDY.SHRED_EVERY_REMOVALS, 19)).toBe(true);
+  });
+
+  it("triggers the pneumatic tube shot on every 5th escalation with a cooldown", () => {
+    expect(comedyTriggered(4, COMEDY.PNEUMO_EVERY_ESCALATIONS, 3)).toBe(false);
+    expect(comedyTriggered(5, COMEDY.PNEUMO_EVERY_ESCALATIONS, 4)).toBe(true);
+    expect(comedyTriggered(10, COMEDY.PNEUMO_EVERY_ESCALATIONS, 9)).toBe(true);
+    // Кулдауны: сразу после выстрела повторного выстрела нет, через N секунд — есть.
+    expect(comedyReady(10, 8, COMEDY.PNEUMO_COOLDOWN)).toBe(false);
+    expect(comedyReady(13, 8, COMEDY.PNEUMO_COOLDOWN)).toBe(true);
+    // «Ещё не стреляли» — lastAt = -Infinity всегда готово к первому выстрелу.
+    expect(comedyReady(0.5, -Infinity, COMEDY.PNEUMO_COOLDOWN)).toBe(true);
+  });
+
+  it("flags chair panic below the panic SLA threshold only", () => {
+    expect(slaPanic(2.5, 12)).toBe(true);
+    expect(slaPanic(3, 12)).toBe(true);
+    expect(slaPanic(3.1, 12)).toBe(false);
+    expect(slaPanic(0, 12)).toBe(false); // таймаут уже сработал — паниковать нечего
+    expect(slaPanic(1, 0)).toBe(false); // карточки нет
+  });
+
+  it("flags fire particles only when revenue is below the crisis threshold", () => {
+    expect(revenueCrisis(24)).toBe(true);
+    expect(revenueCrisis(25)).toBe(false);
+    expect(revenueCrisis(100)).toBe(false);
+    expect(comedyReady(100, 95, COMEDY.FIRE_COOLDOWN)).toBe(false);
+    expect(comedyReady(101, 95, COMEDY.FIRE_COOLDOWN)).toBe(true);
+  });
+
+  it("counts removals of the current shift in telemetry and resets them per day", () => {
+    const model = new TrustGameModel({ onState: () => undefined, onEffect: () => undefined });
+    model.startRun(2024, "endless", "none");
+    expect(model.getTelemetry().dayRemovals).toBe(0);
+    expect(model.getSnapshot().actionCounts.remove).toBe(0);
+
+    // Проходим карточки до первого «удаление по карточке».
+    let removals = 0;
+    for (let guard = 0; guard < 60 && removals === 0; guard++) {
+      if (model.phase !== "playing") break;
+      const wanted: Decision = "remove";
+      model.decide(wanted);
+      if (model.getTelemetry().dayRemovals > 0) removals = 1;
+      else model.update(0.5);
+    }
+    expect(removals).toBe(1);
+    expect(model.getTelemetry().dayRemovals).toBe(1);
+    expect(model.getSnapshot().actionCounts.remove).toBe(1);
   });
 });

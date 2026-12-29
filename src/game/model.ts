@@ -173,6 +173,8 @@ export class TrustGameModel {
   private actionCounts: Record<Decision, number> = { keep: 0, remove: 0, escalate: 0 };
   private runSponsorsRemoved = 0;
   private runEscalations = 0;
+  /** Удалений за текущую смену — счётчик физической комедии сцены (задача 1.3). */
+  private dayRemovals = 0;
   private recentTemplateIds: string[] = [];
   private spawnIndexInDay = 0;
 
@@ -309,6 +311,7 @@ export class TrustGameModel {
     this.actionCounts = { keep: 0, remove: 0, escalate: 0 };
     this.runSponsorsRemoved = 0;
     this.runEscalations = 0;
+    this.dayRemovals = 0;
     this.coffeeCapacity = (this.hasUpgrade("coffee") ? 4 : 2) + (this.pact === "tightSla" ? 2 : 0);
     this.coffeeLeft = this.coffeeCapacity;
     this.coffeeTimeLeft = 0;
@@ -504,6 +507,7 @@ export class TrustGameModel {
         deltas.safety = 4;
         deltas.trust = 2;
         deltas.revenue = 2;
+        this.dayRemovals += 1;
       } else if (action === "keep") {
         deltas.trust = 4;
         deltas.safety = 1;
@@ -1111,6 +1115,7 @@ export class TrustGameModel {
       phase: this.phase,
       slaRatio: c ? Math.max(0, Math.min(1, c.slaLeft / c.slaTotal)) : 1,
       slaLeft: c ? Math.max(0, c.slaLeft) : 0,
+      dayRemovals: this.dayRemovals,
       scannerCooldown: this.scannerCooldown,
       scannerRatio: this.scannerMax ? 1 - this.scannerCooldown / this.scannerMax : 1,
       coffeeActive: this.coffeeTimeLeft > 0,
@@ -1185,6 +1190,7 @@ export class TrustGameModel {
           }
         : null,
       endInfo: this.endInfo ? { ...this.endInfo } : null,
+      actionCounts: { ...this.actionCounts },
       prShieldReady: this.hasUpgrade("prShield") && !this.prShieldUsed,
       muted: this.muted,
       runId: this.runId,

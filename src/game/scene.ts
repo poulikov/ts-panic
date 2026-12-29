@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { COMEDY, comedyReady, comedyTriggered, revenueCrisis, slaPanic } from "./comedy";
 import { FolderCanvas, SCENE_COLORS, actionHex, actionNumber, makeBeltTexture, makeGridTexture, makeSignTexture, makeWindowTexture } from "./sceneTextures";
 import type { CaseInstance, Decision, EventType, Phase } from "./types";
 
@@ -28,6 +29,12 @@ interface ChuteBundle {
   baseZ: number;
   flash: number;
 }
+
+
+const SHRED_SMOKE_HEX = "#9aa7b4";
+const FIRE_HEX = "#ff7a3c";
+/** Позиция вентиля у кулера (задачка 1.3): правый дальний угол офиса. */
+const FIRE_VENT = { x: 8.6, y: 0.9, z: -7.4 } as const;
 
 const CHUTE_POSITIONS: Record<Decision, { x: number; y: number; z: number; label: string; sub: string }> = {
   remove: { x: -6.2, y: 1.35, z: 0.6, label: "УДАЛИТЬ", sub: "A / ←  ·  СВАЙП ВЛЕВО" },
@@ -111,10 +118,31 @@ export class OfficeScene {
   private currentPhase: Phase = "title";
   private currentDay = 1;
   private minMetric = 80;
+  private revenueMetric = 80;
+  private slaLeft = 0;
   private fps = 60;
   private lastRenderTime = 0;
   private isPortrait = false;
   private gpuRenderer = "unknown";
+
+  // — Физическая комедия (задача 1.3) —
+  /** Удалений/эскалаций за смену, прилетевших из модели через syncComedy(). */
+  private dayRemovals = 0;
+  private dayEscalations = 0;
+  private lastShredAt = -99;
+  private lastPneumoAt = -99;
+  private lastFireAt = -99;
+  private lastPanicAt = -99;
+  private shredSmokeTime = 0;
+  private chairTwitch = 0;
+  private robotTwitch = 0;
+  /** Low-quality tier (QUALITY.PARTICLES_LOW): комедийные эффекты полностью отключаются. */
+  private lowQuality = false;
+  private autoDegradeTime = 0;
+  private chair = new THREE.Group();
+  private avatar = new THREE.Group();
+  private robotJitter = 0;
+  private cameraPunch = 0;
 
   private onPickAction: ((action: Decision) => void) | null = null;
   private canvas: HTMLCanvasElement;
@@ -570,6 +598,11 @@ export class OfficeScene {
     handle.rotation.z = -Math.PI / 2;
     this.scene.add(handle);
 
+    // Вентиляция у «кулера»: fire-частицы при выручке < 25 (задача 1.3). Строится один раз.
+    const ventMat = this.material(0x2a3a48, 0.5, 0.3);
+    this.box(1.6, 0.5, 0.9, ventMat, FIRE_VENT.x, 0.5, FIRE_VENT.z, this.scene, 0.08);
+    this.box(1.7, 0.12, 1.0, this.matMetal, FIRE_VENT.x, 0.82, FIRE_VENT.z, this.scene, 0.03);
+
     // Stacks of paperwork and sticky notes.
     for (let i = 0; i < 6; i++) {
       this.box(0.95, 0.07, 1.2, i % 2 ? this.matCream : this.matAmber, 2.95 + (i % 2) * 0.04, 1.38 + i * 0.075, 0.4, this.scene, 0.015);
@@ -578,6 +611,21 @@ export class OfficeScene {
   }
 
   private buildRobot(): void {
+    // Аватар модератора в кресле (сидячая фигура перед пультом) — визуальная цель
+    // для паники при низком SLA (задача 1.3). Строится один раз в конструкторе.
+    this.chair.position.set(0, 0, 2.9);
+    this.box(1.15, 0.14, 1.05, this.matInk, 0, 1.02, 0, this.chair, 0.06);
+    this.box(1.1, 1.25, 0.16, this.matInk, 0, 1.72, -0.44, this.chair, 0.06);
+    this.cyl(0.09, 0.09, 0.6, this.matMetal, 0, 0.62, 0, this.chair, 10);
+    this.cyl(0.5, 0.5, 0.08, this.matMetal, 0, 0.32, 0, this.chair, 18);
+    this.avatar.position.set(0, 1.06, 0.12);
+    const torso = this.box(0.78, 0.9, 0.5, this.matCyan, 0, 0.5, 0, this.avatar, 0.16);
+    torso.castShadow = true;
+    this.box(0.52, 0.5, 0.46, this.matCream, 0, 1.16, 0.02, this.avatar, 0.14);
+    for (const x of [-0.22, 0.22]) this.box(0.2, 0.62, 0.24, this.matInk, x, -0.12, 0.12, this.avatar, 0.06);
+    this.chair.add(this.avatar);
+    this.scene.add(this.chair);
+
     this.robot.position.set(-3.5, 3.3, -1.2);
     const body = this.box(1.4, 1.12, 0.9, this.matCream, 0, 0, 0, this.robot, 0.25);
     body.castShadow = true;
@@ -703,6 +751,7 @@ export class OfficeScene {
     this.currentPhase = phase;
     this.currentDay = day;
     this.minMetric = Math.min(metrics.safety, metrics.trust, metrics.revenue);
+    this.revenueMetric = metrics.revenue;
     this.primeTime = eventType === "prime_time";
     const glitch = eventType === "ai_glitch";
     if (glitch !== this.aiGlitch) {
@@ -719,6 +768,84 @@ export class OfficeScene {
       this.robotArrowMaterial.emissive.set(actionNumber(current.aiAction));
     } else {
       this.folderCanvas.drawIdle();
+    }
+    // Счётчики комедии: удаляем за смену (шредер), эскалации за смену (пневмотруба)
+    // приходят из модели через syncComedy(); здесь обновляем только SLA.
+    if (current) {
+      this.slaLeft = current.slaLeft;
+    } else {
+      this.slaLeft = 0;
+    }
+  }
+
+  /**
+   * Вызывается из boot при смене счёта decisions за смену. Если счётчик пересёк
+   * кратно-комический порог — запускаем эффект с учётом кулдаунов и качества.
+   */
+  syncComedy(dayRemovals: number, dayEscalations: number): void {
+    const prevRemovals = this.dayRemovals;
+    const prevEscalations = this.dayEscalations;
+    this.dayRemovals = Math.max(0, Math.min(99, dayRemovals));
+    this.dayEscalations = Math.max(0, Math.min(99, dayEscalations));
+
+    if (this.lowQuality) return;
+
+    // Каждое 10-е удаление → шредер дымит следующие N секунд.
+    const crossedRemoval =
+      this.dayRemovals > 0 &&
+      this.dayRemovals % COMEDY.SHRED_EVERY_REMOVALS === 0 &&
+      this.dayRemovals !== prevRemovals;
+    if (crossedRemoval && this.worldTime - this.lastShredAt >= COMEDY.SHRED_SMOKE_COOLDOWN) {
+      this.lastShredAt = this.worldTime;
+      this.shredSmokeTime = COMEDY.SHRED_SMOKE_TIME;
+      // Дымим сразу из пула частиц (шредер слева от стола).
+      const spec = CHUTE_POSITIONS.remove;
+      this.spawnBurst(spec.x, 1.7, spec.z, SHRED_SMOKE_HEX, 14, 1.4);
+    }
+
+    // Каждая 5-я эскалация → пневмотруба выстреливает папкой в камеру.
+    const crossedEscalation =
+      this.dayEscalations > 0 &&
+      this.dayEscalations % COMEDY.PNEUMO_EVERY_ESCALATIONS === 0 &&
+      this.dayEscalations !== prevEscalations;
+    if (crossedEscalation && this.worldTime - this.lastPneumoAt >= COMEDY.PNEUMO_COOLDOWN) {
+      this.lastPneumoAt = this.worldTime;
+      this.pneumoShot();
+    }
+  }
+
+  /** Выстрел папки из пневмотрубы в камеру: папка из пула + дёргание камеры. */
+  private pneumoShot(): void {
+    const slot = this.flying[this.flyingCursor];
+    this.flyingCursor = (this.flyingCursor + 1) % this.flying.length;
+    slot.active = true;
+    slot.t = 0;
+    slot.delay = 0;
+    slot.duration = 0.42;
+    const chute = CHUTE_POSITIONS.escalate;
+    slot.sx = chute.x;
+    slot.sy = 2.4;
+    slot.sz = chute.z;
+    slot.tx = 0;
+    slot.ty = 1.2;
+    slot.tz = this.camera.position.z - 2.2;
+    slot.spin = 7.5;
+    slot.mesh.material = this.flyingMaterials.escalate;
+    slot.group.position.set(slot.sx, slot.sy, slot.sz);
+    slot.group.scale.setScalar(1.15);
+    // Камера дёргается резким коротким shake.
+    this.shake = Math.max(this.shake, 0.22);
+    this.cameraPunch = 0.9;
+  }
+
+  /** Качество кадра: авто-деградация при долгом просадке fps (путь QUALITY.PARTICLES_LOW). */
+  setLowQuality(low: boolean): void {
+    if (this.lowQuality === low) return;
+    this.lowQuality = low;
+    if (low) {
+      this.shredSmokeTime = 0;
+      this.chairTwitch = 0;
+      this.robotTwitch = 0;
     }
   }
 
@@ -779,11 +906,15 @@ export class OfficeScene {
   }
 
   private spawnBurst(x: number, y: number, z: number, hex: string, count: number, speed: number): void {
+    // Плотность частиц следует за уровнем качества (QUALITY.PARTICLES_*): в low-тире
+    // эмиссия урезается, чтобы не раздувать бюджет кадра на слабых устройствах.
+    const budget = this.lowQuality ? Math.ceil(count * 0.4) : count;
+    if (budget <= 0) return;
     const color = new THREE.Color(hex);
-    for (let n = 0; n < count; n++) {
+    for (let n = 0; n < budget; n++) {
       const i = this.particleCursor;
       this.particleCursor = (this.particleCursor + 1) % this.particleCapacity;
-      const angle = (n / count) * Math.PI * 2 + this.worldTime;
+      const angle = (n / budget) * Math.PI * 2 + this.worldTime;
       const radial = speed * (0.45 + ((n * 37) % 10) * 0.05);
       this.particlePositions[i * 3] = x;
       this.particlePositions[i * 3 + 1] = y;
@@ -854,7 +985,8 @@ export class OfficeScene {
     if (this.robotReaction > 0) this.robotReaction = Math.max(0, this.robotReaction - dtClamped);
     const portraitRobotX = this.isPortrait ? -2.15 : -3.5;
     this.robot.position.x += (portraitRobotX - this.robot.position.x) * Math.min(1, dtClamped * 5);
-    this.robot.position.y = (this.isPortrait ? 3.65 : 3.3) + Math.sin(this.worldTime * 2.4) * 0.13 + jump;
+    this.robot.position.y = (this.isPortrait ? 3.65 : 3.3) + Math.sin(this.worldTime * 2.4) * 0.13 + jump + this.robotJitter;
+    this.robot.position.x += this.robotJitter * 0.6;
     const glitchTilt = this.aiGlitch ? Math.sin(this.worldTime * 17) * 0.18 : Math.sin(this.worldTime * 1.4) * 0.05;
     this.robot.rotation.z = glitchTilt + (this.robotReaction > 0 && !this.robotReactionGood ? Math.sin(this.worldTime * 30) * 0.18 : 0);
     this.robot.rotation.y = Math.sin(this.worldTime * 0.9) * 0.12 + this.pointerSmooth.x * 0.16;
@@ -907,6 +1039,55 @@ export class OfficeScene {
         f.active = false;
         f.group.position.y = -50;
         this.spawnBurst(f.tx, f.ty, f.tz, actionHex(this.decisionFromColor(f.mesh.material as THREE.Material)), 8, 1.8);
+      }
+    }
+
+    // Выручка на исходе → fire-частицы у кулера (не чаще раза в FIRE_COOLDOWN).
+    if (
+      !this.lowQuality &&
+      this.currentPhase === "playing" &&
+      this.revenueMetric < COMEDY.FIRE_REVENUE_BELOW &&
+      this.worldTime - this.lastFireAt >= COMEDY.FIRE_COOLDOWN
+    ) {
+      this.lastFireAt = this.worldTime;
+      this.spawnBurst(FIRE_VENT.x, FIRE_VENT.y, FIRE_VENT.z, FIRE_HEX, 10, 1.6);
+    }
+
+    // SLA в последних секундах → аватар/кресло visibly дёргаются.
+    const slaPanic =
+      this.currentPhase === "playing" &&
+      this.slaLeft > 0 &&
+      this.slaLeft <= COMEDY.PANIC_SLA_BELOW;
+    if (!this.lowQuality && slaPanic && this.worldTime - this.lastPanicAt >= COMEDY.PANIC_COOLDOWN) {
+      this.lastPanicAt = this.worldTime;
+      this.chairTwitch = 1.2;
+      this.robotTwitch = 1.2;
+    }
+    if (this.chairTwitch > 0) {
+      this.chairTwitch = Math.max(0, this.chairTwitch - dtClamped);
+      const t = this.chairTwitch;
+      this.chair.rotation.z = Math.sin(this.worldTime * 41) * 0.05 * t;
+      this.chair.position.y = Math.abs(Math.sin(this.worldTime * 33)) * 0.06 * t;
+      this.avatar.rotation.z = Math.sin(this.worldTime * 37) * 0.1 * t;
+      this.avatar.position.y = 1.06 + Math.abs(Math.sin(this.worldTime * 29)) * 0.12 * t;
+    } else if (this.chair.rotation.z !== 0 || this.avatar.position.y !== 1.06) {
+      this.chair.rotation.z = 0;
+      this.chair.position.y = 0;
+      this.avatar.rotation.z = 0;
+      this.avatar.position.y = 1.06;
+    }
+    if (this.robotTwitch > 0) {
+      this.robotTwitch = Math.max(0, this.robotTwitch - dtClamped);
+      this.robotJitter = Math.sin(this.worldTime * 45) * 0.14 * (this.robotTwitch / 1.2);
+    } else {
+      this.robotJitter = 0;
+    }
+    if (this.shredSmokeTime > 0 && !this.lowQuality) {
+      this.shredSmokeTime = Math.max(0, this.shredSmokeTime - dtClamped);
+      // Дым из шредера: не чаще ~6 раз в секунду, из того же пула частиц.
+      if (Math.floor(this.shredSmokeTime * 6) !== Math.floor((this.shredSmokeTime + dtClamped) * 6)) {
+        const spec = CHUTE_POSITIONS.remove;
+        this.spawnBurst(spec.x + Math.sin(this.worldTime * 7) * 0.4, 1.8, spec.z, SHRED_SMOKE_HEX, 3, 0.9);
       }
     }
 
@@ -972,8 +1153,10 @@ export class OfficeScene {
     this.lastRenderTime = now;
 
     if (this.shake > 0) this.shake = Math.max(0, this.shake - 0.016);
-    const shakeX = Math.sin(this.worldTime * 71) * this.shake * 0.4;
-    const shakeY = Math.cos(this.worldTime * 83) * this.shake * 0.4;
+    // Резкий «панч» камеры от выстрела пневмотрубы затухает за ~0.4 с.
+    if (this.cameraPunch > 0) this.cameraPunch = Math.max(0, this.cameraPunch - 0.05);
+    const shakeX = Math.sin(this.worldTime * 71) * this.shake * 0.4 + Math.sin(this.worldTime * 97) * this.cameraPunch * 0.35;
+    const shakeY = Math.cos(this.worldTime * 83) * this.shake * 0.4 + Math.cos(this.worldTime * 89) * this.cameraPunch * 0.3;
 
     if (this.isPortrait) {
       this.camera.position.set(this.pointerSmooth.x * 0.35 + shakeX, 14.2 + shakeY, 16.8);

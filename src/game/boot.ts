@@ -1,3 +1,4 @@
+import { QUALITY } from "./config";
 import type { AudioSystem } from "./audio";
 import { AudioSystem as SynthAudioSystem } from "./audio";
 import { GameLoop } from "./engine";
@@ -126,9 +127,13 @@ export function startGame(canvas: HTMLCanvasElement, hooks: GameShellHooks): voi
   let lastPhase: Phase = "title";
   let telemetryAcc = 0;
   let musicAcc = 0;
+  let degradeTimer = 0;
+  const dtRef = { value: 0 };
 
   const syncPresentation = (snapshot: GameSnapshot) => {
     scene.syncState(snapshot.phase, snapshot.current, snapshot.day, snapshot.metrics, snapshot.activeEvent?.id ?? null);
+    // Физическая комедия (1.3): счётчики решений за смену + телеметрия SLA/выручки.
+    scene.syncComedy(snapshot.actionCounts.remove, snapshot.actionCounts.escalate);
     model.muted = audio.muted;
     if (snapshot.phase !== lastPhase) {
       if (snapshot.phase === "title" || snapshot.phase === "dayEnd" || snapshot.phase === "paused" || snapshot.phase === "manual") {
@@ -215,6 +220,7 @@ export function startGame(canvas: HTMLCanvasElement, hooks: GameShellHooks): voi
 
   const loop = new GameLoop({
     update: (dt) => {
+      dtRef.value = dt;
       model.update(dt);
       const left = heldKeys.has("KeyA") || heldKeys.has("ArrowLeft");
       const right = heldKeys.has("KeyD") || heldKeys.has("ArrowRight");
@@ -238,6 +244,15 @@ export function startGame(canvas: HTMLCanvasElement, hooks: GameShellHooks): voi
     },
     render: () => {
       scene.render();
+      // Авто-деградация качества (QUALITY.DEGRADE_FPS): при долгом просадке fps комедийные
+      // эффекты и плотность частиц отключаются, чтобы не ронять бюджет кадра.
+      const stats = scene.getStats();
+      if (stats.fps > 0 && stats.fps < QUALITY.DEGRADE_FPS) {
+        degradeTimer += dtRef.value;
+      } else {
+        degradeTimer = 0;
+      }
+      scene.setLowQuality(degradeTimer >= 2);
       window.__GAME_READY__ = true;
     },
   });
