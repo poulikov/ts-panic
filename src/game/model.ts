@@ -40,6 +40,7 @@ import { AUTHORS } from "./scenarios";
 import { ALL_SCENARIOS as SCENARIOS } from "./scenarios-v2";
 import { storage } from "./storage";
 import { applyRun, loadProfile, rankFor, type ProfileState, type RankInfo, type RunOutcome } from "./profile";
+import { RANK_DEFS, hasMechanic, rankDetailFor, promotionOrderText, type RankWithPerk } from "./ranks";
 import type {
   AchievementDef,
   CaseInstance,
@@ -248,6 +249,8 @@ export class TrustGameModel {
   });
   /** Сколько секунд уже идёт «Режим директора». */
   private directorTime = 0;
+  /** Приказ о повышении (4.2): показывается на dayEnd-экране после роста XP. */
+  private promotionOrder: string | null = null;
   /** Найденные секреты между запусками (индикатор «секрет открыт»). */
   private foundSecrets: SecretId[] = loadFoundSecrets(storage);
   /** Аномалий за текущую смену — не больше одной (задача 2.2). */
@@ -323,8 +326,21 @@ export class TrustGameModel {
     return this.ownedUpgrades.includes(id);
   }
 
+  /**
+   * Включена ли механика (4.2): купленный апгрейд ИЛИ пассив текущей должности.
+   * Складываются, а не переопределяют друг друга — конфликта нет.
+   */
+  private hasMechanic(id: UpgradeId): boolean {
+    return hasMechanic(this.profile.xp, this.ownedUpgrades, id);
+  }
+
+  /** Должность игрока с перком и косметикой офиса (4.2). */
+  get rank(): RankWithPerk {
+    return rankDetailFor(this.profile.xp);
+  }
+
   get scanSlaCost(): number {
-    return this.hasUpgrade("scanner") ? 1.5 : 3.5;
+    return this.hasMechanic("scanner") ? 1.5 : 3.5;
   }
 
   get pactMultiplier(): number {
@@ -467,11 +483,11 @@ export class TrustGameModel {
     this.dayAnomalies = 0;
     this.daySponsorsKept = 0;
     // Дуга Клерка копится за ранн, а не за смену: не сбрасываем здесь (2.1).
-    this.coffeeCapacity = (this.hasUpgrade("coffee") ? 4 : 2) + (this.pact === "tightSla" ? 2 : 0);
+    this.coffeeCapacity = (this.hasMechanic("coffee") ? 4 : 2) + (this.pact === "tightSla" ? 2 : 0);
     this.coffeeLeft = this.coffeeCapacity;
     this.coffeeTimeLeft = 0;
     this.scannerCooldown = 0;
-    this.scannerMax = this.hasUpgrade("scanner") ? 2 : 4;
+    this.scannerMax = this.hasMechanic("scanner") ? 2 : 4;
     this.prShieldUsed = false;
     this.activeEvent = null;
     this.eventsFired = 0;
@@ -703,7 +719,7 @@ export class TrustGameModel {
       let points = (90 + Math.round(speedRatio * 50)) * multiplier;
       if (this.activeEvent?.def.id === "prime_time") points *= 1.5;
       if (viralSpike) points *= 2;
-      if (this.hasUpgrade("speedBonus")) points *= 1.25;
+      if (this.hasMechanic("speedBonus")) points *= 1.25;
       // «Клерк на грани» (2.3): советы врут чаще, но очки ×1.2.
       if (this.secretsState.clerkUnstable) points *= 1.2;
       points *= this.pactMultiplier;
@@ -723,7 +739,7 @@ export class TrustGameModel {
         deltas.revenue = 4;
       } else {
         this.runEscalations += 1;
-        if (this.hasUpgrade("legalBuff")) {
+        if (this.hasMechanic("legalBuff")) {
           deltas.safety = 7;
           deltas.trust = 4;
           deltas.revenue = 3;
@@ -811,7 +827,7 @@ export class TrustGameModel {
         title = `Аудит фиксирует промах: ${title}`;
       }
 
-      if (this.hasUpgrade("prShield") && !this.prShieldUsed) {
+      if (this.hasMechanic("prShield") && !this.prShieldUsed) {
         this.prShieldUsed = true;
         this.streak = prevStreak;
         for (const key of ["safety", "trust", "revenue"] as const) {
@@ -1073,7 +1089,7 @@ export class TrustGameModel {
     if (this.current.contextRevealed || this.scannerCooldown > 0 || this.current.slaLeft <= 0) return false;
     this.current.contextRevealed = true;
     this.current.slaLeft = Math.max(0.5, this.current.slaLeft - this.scanSlaCost);
-    this.scannerCooldown = this.hasUpgrade("scanner") ? 2 : 4;
+    this.scannerCooldown = this.hasMechanic("scanner") ? 2 : 4;
     this.scannerMax = this.scannerCooldown;
     this.manualScansThisDay += 1;
 
@@ -1090,7 +1106,7 @@ export class TrustGameModel {
   useCoffee(): boolean {
     if (this.phase !== "playing" || this.coffeeLeft <= 0 || this.coffeeTimeLeft > 0 || this.transitionTimer > 0) return false;
     this.coffeeLeft -= 1;
-    this.coffeeTimeLeft = this.hasUpgrade("coffee") ? 7 : 5;
+    this.coffeeTimeLeft = this.hasMechanic("coffee") ? 7 : 5;
     this.onEffect({ type: "coffee" });
     this.pushManager("Кофемашина Barista-9", "Бытовая техника", "Выдан двойной эспрессо. Время вокруг вас официально замедлилось (кофеин влияет на восприятие).", "neutral");
     this.emit();
@@ -1334,8 +1350,13 @@ export class TrustGameModel {
       victory,
       endingId,
     });
+    const before = this.rank;
     this.profile = result.profile;
     this.lastRunXp = { xpGained: result.xpGained, promoted: result.promoted, rankTitle: result.rank.title };
+    if (result.promoted) {
+      this.promotionOrder = promotionOrderText(before, rankDetailFor(this.profile.xp));
+      this.pushManager("Отдел кадров MegaCore", "Приказ по MegaCore", this.promotionOrder, "good");
+    }
     this.onEffect({ type: "xp", xpGained: result.xpGained, promoted: result.promoted, rankTitle: result.rank.title });
   }
 
@@ -1537,7 +1558,7 @@ export class TrustGameModel {
 
     const baseSla = isEarlyTutorial ? 20 : cfg.slaSeconds;
     const tightFactor = this.pact === "tightSla" ? 0.75 : 1;
-    const slaTotal = Number(((baseSla + (this.hasUpgrade("speedBonus") ? 2 : 0)) * tightFactor).toFixed(2));
+    const slaTotal = Number(((baseSla + (this.hasMechanic("speedBonus") ? 2 : 0)) * tightFactor).toFixed(2));
 
     const viewsNum = randInt(this.spawnRng, 14, 960) / 10;
     const views = `${viewsNum.toFixed(1).replace(".", ",")} тыс. просмотров`;
@@ -1566,7 +1587,7 @@ export class TrustGameModel {
       aiReason: "",
       anomaly: anomaly || undefined,
       aiTrap: fillDynamic(fillTokens(aiTrapText, this.spawnRng), this.callsign()),
-      contextRevealed: Boolean(this.hasUpgrade("autoHint") && spawnIndex < 3),
+      contextRevealed: Boolean(this.hasMechanic("autoHint") && spawnIndex < 3),
       slaTotal,
       slaLeft: slaTotal,
       variantIndex: randInt(this.spawnRng, 0, 2),
@@ -1713,6 +1734,17 @@ export class TrustGameModel {
       clerk: this.clerkStatus(),
       anomaliesFound: this.runAnomalies,
       profile: this.profileStatus,
+      rank: {
+        id: this.rank.id,
+        title: this.rank.title,
+        level: this.rank.level,
+        xp: this.profile.xp,
+        xpToNext: this.rank.xpToNext,
+        nextTitle: this.rank.nextTitle,
+        perk: { ...this.rank.perk },
+        office: { ...this.rank.office },
+      },
+      promotionOrder: this.promotionOrder,
       lastRunXp: this.lastRunXp ? { ...this.lastRunXp } : null,
       secrets: { ...this.secretsState },
       secretsFound: [...this.foundSecrets],
@@ -1741,7 +1773,7 @@ export class TrustGameModel {
       finalePending: this.finalePending,
       season2Unlocked: this.season2Unlocked,
       actionCounts: { ...this.actionCounts },
-      prShieldReady: this.hasUpgrade("prShield") && !this.prShieldUsed,
+      prShieldReady: this.hasMechanic("prShield") && !this.prShieldUsed,
       muted: this.muted,
       runId: this.runId,
       pausedByBlur: this.pausedByBlur,

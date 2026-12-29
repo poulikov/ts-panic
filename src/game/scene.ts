@@ -55,6 +55,10 @@ export class OfficeScene {
 
   private matCream: THREE.MeshStandardMaterial;
   private matInk: THREE.MeshStandardMaterial;
+  /** Косметика офиса по должности (4.2): стены, кресло, кружка. */
+  private matWall: THREE.MeshStandardMaterial;
+  private matChair: THREE.MeshStandardMaterial;
+  private matMug: THREE.MeshStandardMaterial;
   private matMetal: THREE.MeshStandardMaterial;
   private matCyan: THREE.MeshStandardMaterial;
   private matMint: THREE.MeshStandardMaterial;
@@ -179,6 +183,9 @@ export class OfficeScene {
 
     this.matCream = this.material(0xf2ead7, 0.58, 0.05);
     this.matInk = this.material(0x1a2834, 0.62, 0.18);
+    this.matWall = this.material(0x1c303e, 0.35, 0.35);
+    this.matChair = this.material(0x1a2834, 0.62, 0.18);
+    this.matMug = this.material(0xf2ead7, 0.5, 0.05);
     this.matMetal = this.material(0x314453, 0.38, 0.65);
     this.matCyan = this.material(0x4dd6e5, 0.35, 0.2, 0x167b89, 0.75);
     this.matMint = this.material(0x53e6a5, 0.42, 0.15, 0x19784f, 0.55);
@@ -314,7 +321,7 @@ export class OfficeScene {
     this.scene.add(floor);
 
     // Back glass wall frame and columns.
-    const wallMat = this.material(0x1c303e, 0.35, 0.35);
+    const wallMat = this.matWall;
     this.box(32, 1.1, 0.6, wallMat, 0, 0.55, -12);
     this.box(32, 0.5, 0.6, wallMat, 0, 10.8, -12);
     for (let x = -15; x <= 15; x += 5) {
@@ -608,14 +615,16 @@ export class OfficeScene {
       this.box(0.95, 0.07, 1.2, i % 2 ? this.matCream : this.matAmber, 2.95 + (i % 2) * 0.04, 1.38 + i * 0.075, 0.4, this.scene, 0.015);
     }
     this.box(0.55, 0.04, 0.55, this.matAmber, -2.1, 1.37, 2.05, this.scene, 0.01).rotation.y = 0.25;
+    // Кружка на пульте — косметика должности (4.2).
+    this.cyl(0.14, 0.12, 0.26, this.matMug, -2.62, 1.42, 1.72, this.scene, 14);
   }
 
   private buildRobot(): void {
     // Аватар модератора в кресле (сидячая фигура перед пультом) — визуальная цель
     // для паники при низком SLA (задача 1.3). Строится один раз в конструкторе.
     this.chair.position.set(0, 0, 2.9);
-    this.box(1.15, 0.14, 1.05, this.matInk, 0, 1.02, 0, this.chair, 0.06);
-    this.box(1.1, 1.25, 0.16, this.matInk, 0, 1.72, -0.44, this.chair, 0.06);
+    this.box(1.15, 0.14, 1.05, this.matChair, 0, 1.02, 0, this.chair, 0.06);
+    this.box(1.1, 1.25, 0.16, this.matChair, 0, 1.72, -0.44, this.chair, 0.06);
     this.cyl(0.09, 0.09, 0.6, this.matMetal, 0, 0.62, 0, this.chair, 10);
     this.cyl(0.5, 0.5, 0.08, this.matMetal, 0, 0.32, 0, this.chair, 18);
     this.avatar.position.set(0, 1.06, 0.12);
@@ -839,6 +848,16 @@ export class OfficeScene {
   }
 
   /** Качество кадра: авто-деградация при долгом просадке fps (путь QUALITY.PARTICLES_LOW). */
+  /**
+   * Косметика офиса по должности (4.2): цвет стен, кресла и кружки.
+   * Вызывается из boot при смене должности; материалы переиспользуются.
+   */
+  applyOfficeCosmetics(colors: { wall: number; chair: number; mug: number }): void {
+    this.matWall.color.set(colors.wall);
+    this.matChair.color.set(colors.chair);
+    this.matMug.color.set(colors.mug);
+  }
+
   setLowQuality(low: boolean): void {
     if (this.lowQuality === low) return;
     this.lowQuality = low;

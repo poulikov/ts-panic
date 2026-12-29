@@ -531,6 +531,26 @@ export function DayEndModal({
           </div>
         )}
 
+        {/* Должность и приказ о повышении (4.2). */}
+        <div className="rank-strip" aria-label="Должность и пассив">
+          <GameIcon name={snap.rank.perk.icon} size={18} />
+          <div>
+            <strong>{snap.rank.title}</strong>
+            <span>
+              {snap.rank.nextTitle
+                ? `${snap.rank.xp} XP · до «${snap.rank.nextTitle}» ${snap.rank.xpToNext} XP`
+                : `${snap.rank.xp} XP · максимальная должность`}
+            </span>
+            <small>Пассив: {snap.rank.perk.title} — {snap.rank.perk.description}</small>
+          </div>
+        </div>
+        {snap.promotionOrder && (
+          <div className="promotion-order" role="status">
+            <GameIcon name="Award" size={16} />
+            <p>{snap.promotionOrder}</p>
+          </div>
+        )}
+
         <div className="stats-grid-4">
           <div className="stat-tile">
             <span>Точность за смену</span>

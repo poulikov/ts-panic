@@ -305,6 +305,10 @@ export interface GameSnapshot {
   anomaliesFound: number;
   /** Постоянный профиль сотрудника (задача 4.1): XP, должность, прогресс. */
   profile: ProfileStatus;
+  /** Должность с перком и косметикой офиса (задача 4.2). */
+  rank: RankStatus;
+  /** Приказ о повышении, если должность выросла в этом ранне (4.2). */
+  promotionOrder: string | null;
   /** Итоги последнего ранна для XP-начисления (задача 4.1). */
   lastRunXp: { xpGained: number; promoted: boolean; rankTitle: string } | null;
   muted: boolean;
@@ -404,4 +408,16 @@ export interface ProfileStatus {
     runsCompleted: number;
   };
   seenEndings: string[];
+}
+
+/** Должность игрока (задача 4.2): титл, пассивный перк и косметика офиса. */
+export interface RankStatus {
+  id: string;
+  title: string;
+  level: number;
+  xp: number;
+  xpToNext: number;
+  nextTitle: string | null;
+  perk: { title: string; description: string; mechanic: string; icon: string };
+  office: { wall: number; chair: number; mug: number };
 }

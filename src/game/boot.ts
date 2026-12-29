@@ -152,6 +152,8 @@ export function startGame(canvas: HTMLCanvasElement, hooks: GameShellHooks): voi
     scene.syncState(snapshot.phase, snapshot.current, snapshot.day, snapshot.metrics, snapshot.activeEvent?.id ?? null);
     // Физическая комедия (1.3): счётчики решений за смену + телеметрия SLA/выручки.
     scene.syncComedy(snapshot.actionCounts.remove, snapshot.actionCounts.escalate);
+    // Косметика офиса по должности (4.2): стены/кресло/кружка.
+    scene.applyOfficeCosmetics(snapshot.rank.office);
     model.muted = audio.muted;
     if (snapshot.phase !== lastPhase) {
       if (snapshot.phase === "title" || snapshot.phase === "dayEnd" || snapshot.phase === "paused" || snapshot.phase === "manual") {
