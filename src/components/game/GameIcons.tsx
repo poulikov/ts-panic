@@ -24,7 +24,9 @@ import {
   Crown,
   Drama,
   Eye,
+  EyeOff,
   Flame,
+  Gavel,
   Gauge,
   Hand,
   HeartPulse,
@@ -36,6 +38,7 @@ import {
   MapPinOff,
   Megaphone,
   MessageSquareHeart,
+  Newspaper,
   Pause,
   PhoneCall,
   Play,
@@ -63,6 +66,9 @@ import type { LucideIcon } from "lucide-react";
 
 const MAP: Record<string, LucideIcon> = {
   Lock,
+  EyeOff,
+  Gavel,
+  Newspaper,
   ShieldAlert,
   MessageSquareHeart,
   Siren,

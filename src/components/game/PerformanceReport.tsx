@@ -32,6 +32,8 @@ function reportInputFrom(snap: GameSnapshot, nickname: string, victoryOverride?:
     escalations: end?.escalations ?? 0,
     anomalies: snap.anomaliesFound,
     clerkStatus: end?.clerkStatus,
+    epilogue: end?.epilogue,
+    endingId: end?.endingId,
   };
 }
 
@@ -139,6 +141,16 @@ export function PerformanceReport({
           <li key={line}>{line}</li>
         ))}
       </ul>
+      {report.epilogueLines?.length ? (
+        <div className="hr-report-epilogue">
+          <strong>Эпилог MegaCore:</strong>
+          <ul>
+            {report.epilogueLines.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <p className="hr-report-verdict">
         <GameIcon name="Info" size={14} /> <b>Вердикт HR:</b> {report.verdict}
       </p>

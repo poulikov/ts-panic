@@ -220,3 +220,50 @@
 @media (min-width: 900px) {
   .mode-card strong { white-space: nowrap; font-size: 11px; letter-spacing: -0.02em; }
 }
+
+/* ===================== Этап 3: Сюжет и концовки ===================== */
+
+/* 3.2 — экран развилки финала */
+.finale-hero { max-width: 640px; }
+.finale-choices { display: grid; gap: 10px; margin: 14px 0; }
+.finale-choice {
+  display: flex; gap: 12px; align-items: flex-start; text-align: left;
+  padding: 12px 14px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--line, #2a3140); background: rgba(255,255,255,0.03);
+  color: inherit; font: inherit; transition: border-color .15s, background .15s;
+}
+.finale-choice:hover:not(.is-locked) { border-color: #3ddc84; background: rgba(61,220,132,0.07); }
+.finale-choice.is-locked { opacity: .55; cursor: not-allowed; filter: grayscale(.6); }
+.finale-choice-icon { flex: 0 0 auto; padding-top: 2px; color: #3ddc84; }
+.finale-choice.is-locked .finale-choice-icon { color: #8b93a1; }
+.finale-choice-body { display: grid; gap: 3px; }
+.finale-choice-body strong { font-size: 14px; }
+.finale-choice-body span { font-size: 12px; color: #9aa3b0; line-height: 1.4; }
+.finale-note { font-size: 11.5px; color: #8b93a1; }
+
+/* 3.2 — эпилог в кадровом отчёте */
+.hr-report-epilogue { margin: 8px 0; padding: 8px 10px; border-left: 3px solid #53e6a5; background: rgba(83,230,165,0.06); border-radius: 0 8px 8px 0; }
+.hr-report-epilogue strong { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #53e6a5; margin-bottom: 4px; }
+.hr-report-epilogue ul { margin: 0; padding-left: 16px; display: grid; gap: 3px; }
+.hr-report-epilogue li { font-size: 11.5px; line-height: 1.4; color: #c6cdd8; }
+
+/* 3.3 — «Дело Клерка» */
+.case-section { margin: 12px 0; }
+.case-section h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #8b93a1; margin-bottom: 6px; }
+.case-fragments { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.case-fragments li { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; line-height: 1.45; padding: 7px 10px; border-radius: 8px; background: rgba(255,200,87,0.06); border: 1px solid rgba(255,200,87,0.25); }
+.case-fragments li svg { flex: 0 0 auto; margin-top: 2px; color: #ffc857; }
+.case-endings { display: grid; gap: 8px; }
+.case-ending { display: flex; gap: 10px; align-items: flex-start; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line, #2a3140); }
+.case-ending.is-seen svg { color: #3ddc84; }
+.case-ending.is-silhouette { filter: grayscale(1); opacity: .6; border-style: dashed; }
+.case-ending.is-silhouette svg { color: #8b93a1; }
+.case-ending strong { display: block; font-size: 12.5px; }
+.case-ending span { font-size: 11.5px; color: #9aa3b0; line-height: 1.4; }
+.case-empty { font-size: 12px; color: #8b93a1; }
+.case-chapters { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.case-chapters strong { display: block; font-size: 12px; }
+.case-chapters span { font-size: 11.5px; color: #9aa3b0; line-height: 1.4; }
+
+/* 3.4 — серая кнопка «Сезон 2» на титуле */
+.mode-card-lock { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: #8b93a1; margin-top: 2px; }

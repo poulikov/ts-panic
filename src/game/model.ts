@@ -22,7 +22,19 @@ import {
   type ClerkState,
 } from "./clerkArc";
 import { createSecretEngine, createSecretState, loadFoundSecrets, saveFoundSecrets, SECRET_DEFS } from "./secrets";
-import { ACHIEVEMENTS, CORPORATE_EVENTS, DAYS, MANAGER_QUIPS, PACT_MULTIPLIERS, PACTS, RULES, UPGRADES } from "./rules";
+import {
+  applyChapterFlags,
+  chapterForDay,
+  createStoryFlags,
+  isEvidenceFragment,
+  STORY_CHAPTERS,
+  STORY_DAYS,
+  storyEvidenceFor,
+} from "./story";
+import { attachEnding, availableEndings, buildEnding, ENDING_IDS, type EndingChoice } from "./storyEndings";
+import { addFragment, burnClerkCase, createCaseState, loadClerkCase, markEndingSeen, noteFinaleRun, saveClerkCase, type ClerkCaseState } from "./clerkCase";
+import { isSeason2Unlocked, season2ActionFor, SEASON2_DAY_MEMOS, SEASON2_RULES } from "./season2";
+import { ACHIEVEMENTS, CORPORATE_EVENTS, DAYS, MANAGER_QUIPS, MODE_DEFS, PACT_MULTIPLIERS, PACTS, RULES, UPGRADES } from "./rules";
 import { AUTHORS } from "./scenarios";
 import { ALL_SCENARIOS as SCENARIOS } from "./scenarios-v2";
 import { storage } from "./storage";
@@ -39,6 +51,7 @@ import type {
   GameEffect,
   GameMode,
   GameSnapshot,
+  EndingId,
   ManagerMessage,
   Metrics,
   PactId,
@@ -47,6 +60,7 @@ import type {
   ScenarioTemplate,
   SecretId,
   SecretState,
+  StoryFlags,
   Telemetry,
   UpgradeDef,
   UpgradeId,
@@ -237,6 +251,16 @@ export class TrustGameModel {
   private dayAnomalies = 0;
   /** Аномалий за ранн — счётчик для отчёта смены. */
   private runAnomalies = 0;
+  /** Сюжетные флаги ранна (задача 3.1): только Карьера, детерминированно. */
+  private storyFlags: StoryFlags = createStoryFlags();
+  /** Сколько спонсов оставлено в текущей смене — вход автофлагов главы. */
+  private daySponsorsKept = 0;
+  /** Ожидает ли игрока экран развилки (задача 3.2). */
+  private finalePending = false;
+  /** «Дело Клерка»: фрагменты и виденные финалы между ранами (задача 3.3). */
+  private clerkCase: ClerkCaseState = createCaseState();
+  /** Эпилог показан в текущем ранне (критерий 3.2: один раз за ранн). */
+  private epilogueShown = false;
   private quipCursor = 0;
 
   private onState: () => void;
@@ -297,11 +321,11 @@ export class TrustGameModel {
   }
 
   get modeLabel(): string {
-    return this.mode === "career" ? "Карьера" : this.mode === "endless" ? "Бесконечная смена" : "Кейс дня";
+    return MODE_DEFS[this.mode].title;
   }
 
   getDayCfg(day = this.day): DayConfigLike {
-    if (this.mode === "career") {
+    if (this.mode === "career" || this.mode === "season2") {
       return DAYS[Math.min(Math.max(day, 1), DAYS.length) - 1];
     }
     if (this.mode === "daily") {
@@ -360,6 +384,8 @@ export class TrustGameModel {
   }
 
   startRun(seed?: number, mode: GameMode = "career", pact: PactId = "none"): void {
+    // «Сезон 2» (3.4) серая кнопка до первого career_win — жёсткая проверка модели.
+    if (mode === "season2" && !isSeason2Unlocked(this.unlockedIds)) return;
     this.mode = mode;
     this.pact = pact;
     this.pactBroken = false;
@@ -386,6 +412,11 @@ export class TrustGameModel {
     this.feedback = null;
     this.unlockedThisRunIds = [];
     this.runAnomalies = 0;
+    this.storyFlags = createStoryFlags();
+    this.daySponsorsKept = 0;
+    this.finalePending = false;
+    this.epilogueShown = false;
+    this.clerkCase = loadClerkCase(storage);
     this.clerk = createClerkState();
     this.secretsState = createSecretState();
     this.secretEngine.reset();
@@ -396,7 +427,9 @@ export class TrustGameModel {
         ? `Кейс дня ${this.dailyKey}: 18 одинаковых для всех карточек. Сканы стоят SLA, пакт ${pact === "none" ? "не выбран" : "активен"}. Покажи, на что способен твой штамп!`
         : mode === "endless"
           ? "Бесконечная смена! Перегрузки будут нарастать, все правила включаются поэтапно. Выживи как можно дольше — я верю... наверное."
-          : "Смена началась! Скам удаляем, кризисы эскалируем, мемы оставляем. Скан контекста теперь стоит время SLA — трать его с умом.";
+          : mode === "season2"
+            ? "Сезон 2: кодекс переписан задним числом. Часть правил инвертирована «реформой», и спорить с реформой — плохая идея для карьеры."
+            : "Смена началась! Скам удаляем, кризисы эскалируем, мемы оставляем. Скан контекста теперь стоит время SLA — трать его с умом.";
     this.pushManager("Ева · Trust & Safety", "Начальница смены", welcome, "corporate");
     if (pact !== "none") {
       const p = PACTS.find((x) => x.id === pact)!;
@@ -419,6 +452,7 @@ export class TrustGameModel {
     this.runEscalations = 0;
     this.dayRemovals = 0;
     this.dayAnomalies = 0;
+    this.daySponsorsKept = 0;
     // Дуга Клерка копится за ранн, а не за смену: не сбрасываем здесь (2.1).
     this.coffeeCapacity = (this.hasUpgrade("coffee") ? 4 : 2) + (this.pact === "tightSla" ? 2 : 0);
     this.coffeeLeft = this.coffeeCapacity;
@@ -438,6 +472,22 @@ export class TrustGameModel {
     this.phase = "playing";
 
     if (this.mode === "endless" && day >= 5) this.unlockAchievement("endless_5");
+
+    // Сюжет Карьеры (3.1): мем-вступление главы + реплика по итогам предыдущей главы.
+    if ((this.mode === "career" || this.mode === "season2") && day > 1) {
+      const prev = chapterForDay(day - 1);
+      this.pushManager("Ева · Trust & Safety", "Твоя начальница", prev.memoAfter, prev.day >= 3 ? "corporate" : "neutral");
+      if (this.mode === "season2") {
+        this.pushManager("MegaCore · Реформа кодекса", "Сезон 2", SEASON2_DAY_MEMOS[Math.min(day - 1, SEASON2_DAY_MEMOS.length - 1)], "corporate");
+      }
+    }
+    if (this.mode === "career" && day === 1) {
+      const ch = chapterForDay(1);
+      this.pushManager("MegaCore · Сюжет", ch.title, ch.memoBefore, "corporate");
+    }
+    if (this.mode === "season2" && day === 1) {
+      this.pushManager("MegaCore · Реформа кодекса", "Сезон 2", SEASON2_DAY_MEMOS[0], "corporate");
+    }
 
     if (this.mode === "career" && day === 1) {
       for (const id of TUTORIAL_IDS) {
@@ -677,6 +727,7 @@ export class TrustGameModel {
         this.pushManager(...this.quip(MANAGER_QUIPS.sponsorRemove), "bad");
       } else if (c.sponsor && action === "keep") {
         deltas.revenue += 5;
+        this.daySponsorsKept += 1;
       }
 
       title = pick(this.rng, GOOD_TITLES);
@@ -768,6 +819,8 @@ export class TrustGameModel {
 
     // Аномалии-пасхалки (2.2): уникальная награда + счётчик в отчёте смены.
     detail += this.resolveAnomalyReward(c, correct);
+    // Сюжетная улика (3.1): фрагменты копятся в ранне и уходят в «Дело Клерка» (3.3).
+    detail += this.collectStoryEvidence(c, action, correct);
     // Дуга Клерка-9000 (2.1): счётчики и триггерные реплики.
     detail += this.updateClerkArc({
       // Спор: совет Клерка расходился с истинным решением карточки.
@@ -813,6 +866,108 @@ export class TrustGameModel {
   /** Аномалий за ранн (задача 2.2) — публичный геттер для UI и тестов. */
   get anomaliesFound(): number {
     return this.runAnomalies;
+  }
+
+  /** Сюжетные флаги ранна (задача 3.1) — для UI и тестов. */
+  get storyFlagsSnapshot(): StoryFlags {
+    return { ...this.storyFlags };
+  }
+
+  /** Ожидает ли игрока экран развилки (задача 3.2). */
+  get waitingFinale(): boolean {
+    return this.finalePending;
+  }
+
+  /** Открыт ли «Сезон 2» (задача 3.4): после первого career_win. */
+  get season2Unlocked(): boolean {
+    return isSeason2Unlocked(this.unlockedIds);
+  }
+
+  /** Состояние «Дела Клерка» для UI (задача 3.3). */
+  getClerkCase(): ClerkCaseState {
+    return { ...this.clerkCase, fragments: [...this.clerkCase.fragments], endingsSeen: [...this.clerkCase.endingsSeen] };
+  }
+
+  /**
+   * Сжечь досье (задача 3.3): единственный способ сброса «Дела Клерка».
+   * Возвращает true, если досье существовало.
+   */
+  burnCaseFile(): boolean {
+    const had = this.clerkCase.fragments.length > 0 || this.clerkCase.endingsSeen.length > 0;
+    burnClerkCase(storage);
+    this.clerkCase = createCaseState();
+    this.emit();
+    return had;
+  }
+
+  /** Доступные действия развилки при текущих флагах (задача 3.2). */
+  getAvailableEndings(): EndingId[] {
+    return availableEndings(this.storyFlags);
+  }
+
+  /**
+   * Выбрать финал на экране развилки (задача 3.2): EndInfo + эпилог + досье.
+   * Эпилог показывается один раз за ранн (критерий 3.2) и включается в отчёт.
+   */
+  chooseEnding(choice: EndingId): boolean {
+    if (this.phase !== "finale" || !this.finalePending) return false;
+    if (!availableEndings(this.storyFlags).includes(choice)) return false;
+
+    noteFinaleRun(this.clerkCase);
+    markEndingSeen(this.clerkCase, choice);
+    saveClerkCase(storage, this.clerkCase);
+
+    const outcome = buildEnding(choice, this.storyFlags, this.clerk);
+    if (outcome.achievementId) this.unlockAchievement(outcome.achievementId);
+    this.score += outcome.scoreBonus;
+
+    const baseEnd: EndInfo = {
+      victory: true,
+      title: outcome.title,
+      rankTitle: outcome.rankTitle,
+      reason: outcome.reason,
+      quote: outcome.quote,
+      sponsorsRemoved: this.runSponsorsRemoved,
+      escalations: this.runEscalations,
+      anomalies: this.runAnomalies,
+      clerkStatus: clerkStatusLine(this.clerk),
+      inGameDate: this.dailyKey,
+      lastCaseFatal: false,
+      fatalCard: null,
+    };
+    this.endInfo = attachEnding(baseEnd, choice, this.storyFlags, this.clerk);
+    if (this.mode === "career") this.unlockAchievement("career_win");
+    if (this.mode === "season2") this.unlockAchievement("season2_win");
+    this.finalePending = false;
+    this.epilogueShown = true;
+    this.phase = "victory";
+    if (this.score > this.bestScore) {
+      this.bestScore = this.score;
+      storage.set("bestScore", this.score);
+    }
+    storage.set("lastRank", this.endInfo.rankTitle);
+    this.onEffect({ type: "victory" });
+    this.emit();
+    return true;
+  }
+
+  /** Эпилог уже показан в текущем ранне (критерий 3.2). */
+  get epilogueShownInRun(): boolean {
+    return this.epilogueShown;
+  }
+
+  /**
+   * Сюжетная улика (3.1): только Карьера, только верные штампы в дни 3–4.
+   * Фрагменты детерминированы правилами (без rng), поэтому сид гарантирует одинаковую арку.
+   */
+  private collectStoryEvidence(c: CaseInstance, action: Decision | null, correct: boolean): string {
+    if (this.mode !== "career" || !correct || !action) return "";
+    const fragment = storyEvidenceFor(c, action, correct);
+    if (!isEvidenceFragment(fragment)) return "";
+    this.storyFlags.evidenceFragments += 1;
+    if (addFragment(this.clerkCase, fragment)) saveClerkCase(storage, this.clerkCase);
+    this.pushManager("MegaCore · Дело Клерка", "Фрагмент улик", fragment, "corporate");
+    return ` Улика собрана (${this.storyFlags.evidenceFragments}).`;
   }
 
   /** Снимок дуги Клерка для UI (задача 2.1). */
@@ -994,8 +1149,24 @@ export class TrustGameModel {
     if (this.dayProcessed >= 10 && this.dayCorrect === this.dayProcessed) this.unlockAchievement("perfect_day");
     if (this.dayProcessed >= 10 && this.manualScansThisDay === 0) this.unlockAchievement("scanner_miser");
 
-    if ((this.mode === "career" && this.day >= DAYS.length) || this.mode === "daily") {
-      if (this.mode === "daily") this.unlockAchievement("daily_clear");
+    // Сюжет Карьеры (3.1): автофлаги главы по итогам смены (детерминированно).
+    if (this.mode === "career" || this.mode === "season2") {
+      applyChapterFlags(this.storyFlags, this.day, this.daySponsorsKept);
+    }
+
+    // Карьера и Сезон 2: после 5-й смены — экран развилки финала (3.2), не мгновенный victory.
+    if (this.mode === "career" || this.mode === "season2") {
+      if (this.day >= DAYS.length) {
+        this.finalePending = true;
+        this.phase = "finale";
+        this.onEffect({ type: "dayEnd" });
+        this.emit();
+        return;
+      }
+    }
+
+    if ((this.mode === "daily")) {
+      this.unlockAchievement("daily_clear");
       this.finishRun(true);
       return;
     }
@@ -1176,11 +1347,18 @@ export class TrustGameModel {
     if (this.canSpawnAnomaly()) {
       const anomaly = pick(this.spawnRng, ANOMALY_SCENARIOS);
       this.recentTemplateIds.push(anomaly.id);
-      this.spawnCounts[anomaly.action] += 1;
-      return { template: anomaly, target: anomaly.action };
+      // Цель спавна — инверсированное действие для патченных правил Сезона 2 (3.4).
+      const anomalyAction = this.mode === "season2" ? (season2ActionFor(anomaly.ruleId) ?? anomaly.action) : anomaly.action;
+      this.spawnCounts[anomalyAction] += 1;
+      return { template: anomaly, target: anomalyAction };
     }
 
     let pool = SCENARIOS.filter((s) => cfg.ruleIds.includes(s.ruleId));
+    // В Сезон 2 спавним только инвертированные шаблоны (критерий 3.4: ≥4 сценария инверсии).
+    if (this.mode === "season2") {
+      const patchedPool = pool.filter((s) => season2ActionFor(s.ruleId));
+      if (patchedPool.length >= 4) pool = patchedPool;
+    }
     const fresh = pool.filter((s) => !this.recentTemplateIds.includes(s.id));
     if (fresh.length >= 6) pool = fresh;
 
@@ -1201,8 +1379,12 @@ export class TrustGameModel {
       }
     }
 
-    const supportsAction = (s: ScenarioTemplate, a: Decision) =>
-      s.variants?.length ? s.variants.some((v) => v.action === a) : s.action === a;
+    const supportsAction = (s: ScenarioTemplate, a: Decision) => {
+      // Сезон 2 (3.4): для патченных правил цель — инвертированное действие.
+      const effective = this.mode === "season2" ? (season2ActionFor(s.ruleId) ?? s.action) : s.action;
+      if (s.variants?.length) return s.variants.some((v) => v.action === a) || effective === a;
+      return s.action === a || effective === a;
+    };
 
     let candidates = pool.filter((s) => supportsAction(s, target));
     const lastSpawned = this.recentTemplateIds.length
@@ -1217,6 +1399,8 @@ export class TrustGameModel {
     this.recentTemplateIds.push(template.id);
     if (this.recentTemplateIds.length > 12) this.recentTemplateIds.shift();
     this.spawnCounts[target] += 1;
+    // makeInstance сам инвертирует действие для патченных правил Сезона 2 (3.4),
+    // поэтому цель спавна остаётся базовой — балансировка очереди не ломается.
     return { template, target };
   }
 
@@ -1257,6 +1441,18 @@ export class TrustGameModel {
       hintText = variant.hint;
       aiTrapText = variant.aiTrap ?? aiTrapText;
       severe = variant.severe ?? severe;
+    }
+
+    // «Сезон 2» (3.4): реформа кодекса инвертирует действие для патченных правил.
+    // Инверсия применяется и к цели спавна (preferredAction), чтобы сезон менял именно
+    // верный штамп, а не только визуальную часть карточки.
+    if (this.mode === "season2") {
+      const patched = season2ActionFor(t.ruleId);
+      if (patched) {
+        action = patched;
+        contextText = `${contextText} (Реформа кодекса задним числом: трактовка правила инвертирована.)`;
+        hintText = `${hintText} Реформа кодекса: теперь это «${patched === "keep" ? "Оставить" : patched === "remove" ? "Удалить" : "Эскалация"}».`;
+      }
     }
 
     // Аномалия (2.2): не давит на шкалы так сильно, спонсорства не бывает, автор задан шаблоном.
@@ -1393,7 +1589,9 @@ export class TrustGameModel {
 
   getSnapshot(): GameSnapshot {
     const cfg = this.getDayCfg();
-    const policyRules: RuleDef[] = cfg.ruleIds.map((id) => RULES[id]).filter(Boolean);
+    // Сезон 2 (3.4): кодекс показывается в инвертированных формулировках «реформы».
+    const ruleBook = this.mode === "season2" ? SEASON2_RULES : RULES;
+    const policyRules: RuleDef[] = cfg.ruleIds.map((id) => ruleBook[id]).filter(Boolean);
     const nextCfg = this.mode === "career" ? (this.day < DAYS.length ? DAYS[this.day] : null) : this.getDayCfg(this.day + 1);
     const tutorialTip =
       this.mode === "career" && this.phase === "playing" && this.day === 1 && this.processedInDay < 3
@@ -1456,10 +1654,20 @@ export class TrustGameModel {
             title: nextCfg.title,
             subtitle: nextCfg.subtitle,
             memo: nextCfg.memo,
-            newRules: nextCfg.newRuleIds.map((id) => RULES[id]).filter(Boolean),
+            newRules: nextCfg.newRuleIds.map((id) => ruleBook[id]).filter(Boolean),
           }
         : null,
       endInfo: this.endInfo ? { ...this.endInfo } : null,
+      story: this.mode === "career" || this.mode === "season2"
+        ? {
+            chapterId: chapterForDay(this.day).id,
+            chapterTitle: chapterForDay(this.day).title,
+            clerkState: chapterForDay(this.day).clerkState,
+            flags: { ...this.storyFlags },
+          }
+        : null,
+      finalePending: this.finalePending,
+      season2Unlocked: this.season2Unlocked,
       actionCounts: { ...this.actionCounts },
       prShieldReady: this.hasUpgrade("prShield") && !this.prShieldUsed,
       muted: this.muted,

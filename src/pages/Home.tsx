@@ -8,6 +8,9 @@ import { CaseCard } from "@/components/game/CaseCard";
 import { CLERK_MOOD_ICONS } from "@/game/clerkArc";
 import { GameIcon } from "@/components/game/GameIcons";
 import { DayEndModal, EndScreen, LeaderboardModal, ManualModal, PauseModal, TitleScreen } from "@/components/game/Screens";
+import { FinaleScreen } from "@/components/game/FinaleScreen";
+import { ClerkCaseModal } from "@/components/game/ClerkCaseModal";
+import type { EndingId } from "@/game/types";
 
 const ACTION_META: Record<Decision, { icon: string; keyHint: string; swipe: string; cls: string }> = {
   remove: { icon: "Ban", keyHint: "A / ←", swipe: "свайп влево", cls: "decision-remove" },
@@ -25,7 +28,7 @@ function scanCostLabel(cost: number): string {
 
 function readInitialMode(): GameMode {
   const m = storage.get<string>("lastMode", "career");
-  return m === "endless" || m === "daily" ? m : "career";
+  return m === "endless" || m === "daily" || m === "season2" ? m : "career";
 }
 
 function readInitialPact(): PactId {
@@ -43,6 +46,7 @@ export default function Home() {
   const [submittedId, setSubmittedId] = useState<number | null>(null);
   const [submitErrorFlag, setSubmitErrorFlag] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [caseOpen, setCaseOpen] = useState(false);
 
   const slaFillRef = useRef<HTMLDivElement>(null);
   const slaTextRef = useRef<HTMLSpanElement>(null);
@@ -516,13 +520,17 @@ export default function Home() {
           nickname={nickname}
           mode={mode}
           pact={pact}
-          onModeChange={setMode}
+          onModeChange={(m) => {
+            if (m === "season2" && !snap.season2Unlocked) return;
+            setMode(m);
+          }}
           onPactChange={setPact}
           onNicknameChange={updateNickname}
           onStart={handleStart}
           onManual={gameActions.openManual}
           onLeaderboard={() => setLeaderboardOpen(true)}
           onLogoClick={() => gameActions.clickLogo()}
+          onOpenCase={() => setCaseOpen(true)}
         />
       )}
 
@@ -534,8 +542,13 @@ export default function Home() {
           onRestart={gameActions.restart}
           onToggleMute={gameActions.toggleMute}
           onGoTitle={gameActions.goTitle}
+          onOpenCase={() => setCaseOpen(true)}
         />
       )}
+
+      {caseOpen && <ClerkCaseModal onClose={() => setCaseOpen(false)} onBurn={gameActions.burnCase} />}
+
+      {snap?.phase === "finale" && <FinaleScreen snap={snap} onChoose={gameActions.chooseEnding} />}
 
       {snap?.phase === "manual" && <ManualModal snap={snap} onClose={gameActions.closeManual} />}
 

@@ -176,6 +176,9 @@ describe("TrustGameModel", () => {
     while (model.phase !== "victory" && model.phase !== "gameover" && guard++ < 200) {
       if (model.phase === "dayEnd") {
         model.chooseUpgrade(model.upgradeChoices[0].id);
+      } else if (model.phase === "finale") {
+        // Развилка финала (3.2): тест проходит по ветке «скрыть улики» (доступна всегда).
+        expect(model.chooseEnding("hideClerk")).toBe(true);
       } else if (model.phase === "playing") {
         solveCurrent(model);
       } else {
@@ -184,7 +187,8 @@ describe("TrustGameModel", () => {
     }
     expect(model.phase).toBe("victory");
     expect(model.endInfo?.victory).toBe(true);
-    expect(model.endInfo?.reason).toContain("Все 5 смен");
+    expect(model.endInfo?.endingId).toBe("hideClerk");
+    expect(model.endInfo?.epilogue?.length).toBeGreaterThanOrEqual(10);
   });
 
   it("endless mode has no tutorial, progresses through breaks and ramps difficulty", () => {

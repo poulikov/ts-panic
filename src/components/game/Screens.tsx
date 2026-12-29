@@ -50,6 +50,7 @@ export function TitleScreen({
   onManual,
   onLeaderboard,
   onLogoClick,
+  onOpenCase,
 }: {
   snap: GameSnapshot;
   nickname: string;
@@ -62,6 +63,7 @@ export function TitleScreen({
   onManual: () => void;
   onLeaderboard: () => void;
   onLogoClick: () => void;
+  onOpenCase?: () => void;
 }) {
   const selectedPact = PACTS.find((p) => p.id === pact) ?? PACTS[0];
   const leadText =
@@ -69,7 +71,9 @@ export function TitleScreen({
       ? "Пять смен на фабрике контента. Штампуй посты, лови ИИ на вранье и удержи Безопасность, Доверие и Выручку до отчёта инвесторам."
       : mode === "endless"
         ? "Сразу 7 правил, без обучения. Каждая перегрузка короче по SLA и хитрее Клерком-9000. Сколько уровней выживешь?"
-        : "18 одинаковых для всех игроков кейсов на сегодня. Скан стоит времени — докажи друзьям, что твоя интуиция лучше ихней.";
+        : mode === "season2"
+          ? "Кодекс переписан задним числом: часть правил инвертирована «реформой». То же кодирование, но все с ногами тапком вверх дном."
+          : "18 одинаковых для всех игроков кейсов на сегодня. Скан стоит времени — докажи друзьям, что твоя интуиция лучше ихней.";
   return (
     <section className="screen-overlay title-screen" aria-label="Главное меню">
       <div className="title-panel">
@@ -95,7 +99,20 @@ export function TitleScreen({
               >
                 <GameIcon name={def.icon} size={18} />
                 <strong>{def.shortTitle}</strong>
-                <span>{m === "career" ? "5 смен + обучение" : m === "endless" ? "Хардкор без дна" : "Общий сид на дату"}</span>
+                <span>
+                  {m === "career"
+                    ? "5 смен + обучение"
+                    : m === "endless"
+                      ? "Хардкор без дна"
+                      : m === "season2"
+                        ? "Правила наизнанку"
+                        : "Общий сид на дату"}
+                </span>
+                {m === "season2" && !snap.season2Unlocked && (
+                  <span className="mode-card-lock" aria-label="Заблокировано: пройди Карьеру до конца">
+                    <GameIcon name="Lock" size={12} /> после Карьеры
+                  </span>
+                )}
               </button>
             );
           })}
@@ -160,6 +177,12 @@ export function TitleScreen({
             <GameIcon name="BookOpen" size={18} />
             Кодекс правил
           </button>
+          {onOpenCase && (
+            <button type="button" className="btn btn-secondary" onClick={onOpenCase}>
+              <GameIcon name="Search" size={18} />
+              Дело Клерка
+            </button>
+          )}
           <button type="button" className="btn btn-secondary" onClick={onLeaderboard}>
             <GameIcon name="Trophy" size={18} />
             Таблица рекордов
@@ -245,6 +268,7 @@ export function PauseModal({
   onRestart,
   onToggleMute,
   onGoTitle,
+  onOpenCase,
 }: {
   snap: GameSnapshot;
   onResume: () => void;
@@ -252,6 +276,7 @@ export function PauseModal({
   onRestart: () => void;
   onToggleMute: () => void;
   onGoTitle: () => void;
+  onOpenCase?: () => void;
 }) {
   return (
     <div className="modal-backdrop" role="presentation">
@@ -284,6 +309,12 @@ export function PauseModal({
             <GameIcon name="BookOpen" size={18} />
             Открыть кодекс правил
           </button>
+          {onOpenCase && (
+            <button type="button" className="btn btn-secondary" onClick={onOpenCase}>
+              <GameIcon name="Search" size={18} />
+              Дело Клерка-9000
+            </button>
+          )}
           <button type="button" className="btn btn-secondary" onClick={onToggleMute}>
             <GameIcon name={snap.muted ? "VolumeX" : "Volume2"} size={18} />
             Звук: {snap.muted ? "выключен" : "включён"}

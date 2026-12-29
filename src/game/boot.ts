@@ -5,7 +5,7 @@ import { GameLoop } from "./engine";
 import { TrustGameModel } from "./model";
 import { OfficeScene } from "./scene";
 import { storage } from "./storage";
-import type { Decision, GameEffect, GameMode, GameSnapshot, PactId, Phase, Telemetry, UpgradeId } from "./types";
+import type { Decision, EndingId, GameEffect, GameMode, GameSnapshot, PactId, Phase, Telemetry, UpgradeId } from "./types";
 
 let lastSelection: { mode: GameMode; pact: PactId } = { mode: "career", pact: "none" };
 
@@ -105,6 +105,14 @@ export const gameActions = {
   /** Секретные комбо-вводы титульного экрана (задача 2.3). */
   feedSecret(code: string): string | null {
     return session?.model.feedSecret(code) ?? null;
+  },
+  /** Выбор финала на экране развилки (задача 3.2). */
+  chooseEnding(choice: EndingId): void {
+    session?.model.chooseEnding(choice);
+  },
+  /** Сжечь досье «Дела Клерка» (задача 3.3). */
+  burnCase(): void {
+    session?.model.burnCaseFile();
   },
   clickLogo(): string | null {
     return session?.model.clickLogo() ?? null;

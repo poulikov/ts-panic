@@ -5,7 +5,7 @@
  */
 
 export interface RunReportInput {
-  mode: "career" | "endless" | "daily";
+  mode: "career" | "endless" | "daily" | "season2";
   modeLabel: string;
   victory: boolean;
   score: number;
@@ -25,6 +25,10 @@ export interface RunReportInput {
   anomalies?: number;
   /** Готовая строка «Статус Клерка» (задача 2.1). */
   clerkStatus?: string;
+  /** Эпилог финала (задача 3.2) — включается в shareable-отчёт. */
+  epilogue?: string[];
+  /** Выбранный финал (задача 3.2) — для подписи leaderboard. */
+  endingId?: "hideClerk" | "exposeClerk" | "pressLeak";
 }
 
 export interface RunReport {
@@ -32,6 +36,8 @@ export interface RunReport {
   employeeLine: string;
   verdict: string;
   lines: string[];
+  /** Эпилог финала (задача 3.2), undefined если финала не было. */
+  epilogueLines?: string[];
   stamp: string;
   fullText: string;
 }
@@ -121,9 +127,17 @@ function factLines(input: RunReportInput): string[] {
 
 function progressLabel(input: RunReportInput): string {
   if (input.mode === "career") return input.victory ? "Карьера: все 5 смен пройдены" : `Карьера: дошло до дня ${input.progress.replace("день ", "")}`;
+  if (input.mode === "season2") return input.victory ? "Сезон 2: реформа кодекса завершена" : `Сезон 2: дошло до дня ${input.progress.replace("день ", "")}`;
   if (input.mode === "endless") return `Бесконечная смена: перегрузка ${input.progress.replace("перегрузка ", "")}`;
   return `Кейс дня ${input.dailyKey ?? input.progress}`;
 }
+
+/** Подписи финалов для leaderboard-строки (задача 3.2). */
+const ENDING_LABELS: Record<NonNullable<RunReportInput["endingId"]>, string> = {
+  hideClerk: "Финал: скрыл улики Клерка",
+  exposeClerk: "Финал: разоблачил Клерка-9000",
+  pressLeak: "Финал: слил материалы прессе",
+};
 
 /** Главная точка входа: собирает полный отчёт. */
 export function buildRunReport(input: RunReportInput): RunReport {
@@ -144,17 +158,19 @@ export function buildRunReport(input: RunReportInput): RunReport {
 
   const employeeLine = `Сотрудник: ${input.nickname || "Стажёр №404"} · ${input.modeLabel} · ${progressLabel(input)}`;
   const lines = factLines(input);
+  if (input.endingId) lines.push(ENDING_LABELS[input.endingId]);
   const stamp = input.victory ? "ПЕЧАТЬ: ОСТАВЛЕНО В ШТАТЕ" : "ПЕЧАТЬ: ШТАМП СНЯТ";
 
   const fullText = [
     header,
     employeeLine,
     ...lines,
+    ...(input.epilogue?.length ? ["", "ЭПИЛОГ:", ...input.epilogue] : []),
     `Вердикт HR: ${verdict}`,
     `Подпись: ${pickBy(HR_SIGNATURES, input.score)}`,
     stamp,
     "— T&S PANIC, модерация в MegaCore — экстремальный спорт —",
   ].join("\n");
 
-  return { header, employeeLine, verdict, lines, stamp, fullText };
+  return { header, employeeLine, verdict, lines, epilogueLines: input.epilogue, stamp, fullText };
 }

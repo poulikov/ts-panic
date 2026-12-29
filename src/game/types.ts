@@ -2,7 +2,7 @@ import type { ClerkArcStatus, ClerkMood } from "./clerkArc";
 
 export type Decision = "keep" | "remove" | "escalate";
 
-export type Phase = "title" | "playing" | "paused" | "manual" | "dayEnd" | "victory" | "gameover";
+export type Phase = "title" | "playing" | "paused" | "manual" | "dayEnd" | "finale" | "victory" | "gameover";
 
 export type MetricKey = "safety" | "trust" | "revenue";
 
@@ -36,7 +36,7 @@ export interface RuleDef {
   icon: string;
 }
 
-export type GameMode = "career" | "endless" | "daily";
+export type GameMode = "career" | "endless" | "daily" | "season2";
 
 export type PactId = "none" | "salesFriend" | "zeroScan" | "tightSla";
 
@@ -199,6 +199,10 @@ export interface EndInfo {
   rankTitle: string;
   reason: string;
   quote: string;
+  /** Выбранный финал Карьеры (задача 3.2). */
+  endingId?: EndingId;
+  /** Эпилог-открытка о персонажах (задача 3.2), 10–15 строк. */
+  epilogue?: string[];
   firedCause?: "safety" | "trust" | "revenue" | "director";
   sponsorsRemoved: number;
   escalations: number;
@@ -211,6 +215,34 @@ export interface EndInfo {
   lastCaseFatal: boolean;
   fatalCard: FatalCard | null;
 }
+
+/** Флаги сюжета ранна (задача 3.1): копятся за забег и открывают финалы (3.2). */
+export interface StoryFlags {
+  /** Игрок собрал доказательства того, чем занимается Клерк-9000. */
+  evidenceFragments: number;
+  /** Игрок скрыл доказательства Клерка. */
+  clerkHidden: boolean;
+  /** Игрок разоблачил Клерка-9000. */
+  clerkExposed: boolean;
+  /** Продажи «предали» игрока, слив его решения прессе/инвесторам. */
+  salesBetrays: boolean;
+  /** Сколько спонсорских постов игрок оставил (дружба с отделом продаж). */
+  sponsorFriendsCount: number;
+  /** Игрок слил материалы Клерка прессе. */
+  clerkLeakedToPress: boolean;
+}
+
+/** Снимок сюжета для UI (задача 3.1): текущая глава и флаги ранна. */
+export interface StorySnapshot {
+  chapterId: string;
+  chapterTitle: string;
+  /** Состояние Клерка по сюжету главы. */
+  clerkState: string;
+  flags: StoryFlags;
+}
+
+/** Варианты финального экрана-развилки (задача 3.2). */
+export type EndingId = "hideClerk" | "exposeClerk" | "pressLeak";
 
 export interface GameSnapshot {
   phase: Phase;
@@ -258,6 +290,12 @@ export interface GameSnapshot {
   dayStats: DayStats | null;
   nextDayPreview: { day: number; title: string; subtitle: string; memo: string; newRules: RuleDef[] } | null;
   endInfo: EndInfo | null;
+  /** Сюжетная арка (задача 3.1): текущая глава и флаги, только в Карьере. */
+  story: StorySnapshot | null;
+  /** Ожидает ли игрока экран развилки финала (задача 3.2). */
+  finalePending: boolean;
+  /** Открыт ли «Сезон 2» (задача 3.4): после первого career_win. */
+  season2Unlocked: boolean;
   /** Удалений/эскалаций за текущую смену — вход для комедийных эффектов сцены (1.3). */
   actionCounts: Record<Decision, number>;
   prShieldReady: boolean;

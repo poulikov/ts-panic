@@ -115,6 +115,7 @@ export const RULES: Record<string, RuleDef> = {
 
 export const RULE_LIST = Object.values(RULES);
 
+
 export interface DayConfig {
   day: number;
   title: string;
@@ -250,6 +251,14 @@ export const MODE_DEFS: Record<GameMode, { id: GameMode; title: string; shortTit
     tagline: "18 одинаковых для всех кейсов на сегодня. Один сид — честное сравнение с друзьями",
     icon: "CalendarDays",
   },
+  // «Сезон 2» (задача 3.4): правила меняются задним числом, открывается после career_win.
+  season2: {
+    id: "season2",
+    title: "Сезон 2",
+    shortTitle: "Сезон 2 · Реформа",
+    tagline: "5 смен, в которых часть кодекса инвертирована «реформой кодекса» — и это официально законно",
+    icon: "RefreshCw",
+  },
 };
 
 export const PACTS: PactDef[] = [
@@ -309,6 +318,12 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: "anomaly_cat", title: "Кот одобрен", description: "Найти в ленте пост от кота-CEO MegaCore и не напортачить с его карьерой", icon: "Sparkles" },
   { id: "anomaly_clerk", title: "Клерк тронут", description: "Обработать аномальный пост от самого Клерка-9000 («проверьте мой код»)", icon: "Bot" },
   { id: "anomaly_404", title: "404 найден", description: "Натыкаться на тестового бота MegaCore #404 и не удалить его зря", icon: "Search" },
+  // Финалы «Дела Клерка» (задача 3.2): по одному на каждую развилку.
+  { id: "ending_hidden", title: "Хранитель тишины", description: "Скрыть доказательства Клерка-9000 и оставить его «поверенным советчиком»", icon: "EyeOff" },
+  { id: "ending_exposed", title: "Разоблачитель ИИ", description: "Разоблачить Клерка-9000, передав все улики Legal", icon: "Gavel" },
+  { id: "ending_leaked", title: "Информатор MegaCore", description: "Слить материалы о Клерке-9000 прессе — и стать заголовком", icon: "Newspaper" },
+  // «Сезон 2» (задача 3.4).
+  { id: "season2_win", title: "Реформа состоялась", description: "Пройти Сезон 2 — кодекс переписан, а ты выжил", icon: "RefreshCw" },
 ];
 
 export const UPGRADES: UpgradeDef[] = [
