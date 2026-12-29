@@ -39,6 +39,7 @@ import { ACHIEVEMENTS, CORPORATE_EVENTS, DAYS, MANAGER_QUIPS, MODE_DEFS, PACT_MU
 import { AUTHORS } from "./scenarios";
 import { ALL_SCENARIOS as SCENARIOS } from "./scenarios-v2";
 import { storage } from "./storage";
+import { applyRun, loadProfile, rankFor, type ProfileState, type RankInfo, type RunOutcome } from "./profile";
 import type {
   AchievementDef,
   CaseInstance,
@@ -57,6 +58,7 @@ import type {
   Metrics,
   PactId,
   Phase,
+  ProfileStatus,
   RuleDef,
   ScenarioTemplate,
   SecretId,
@@ -252,6 +254,14 @@ export class TrustGameModel {
   private dayAnomalies = 0;
   /** Аномалий за ранн — счётчик для отчёта смены. */
   private runAnomalies = 0;
+  /** Профиль сотрудника между ранами (задача 4.1): XP и статистика. */
+  private profile: ProfileState = loadProfile(storage);
+  /** Итог начисления XP за прошлый ранн — для титульного экрана. */
+  private lastRunXp: { xpGained: number; promoted: boolean; rankTitle: string } | null = null;
+  /** Смен закрыто в текущем ранне — вход для XP. */
+  private runShiftsClosed = 0;
+  /** Дошёл ли ранн до развилки финала. */
+  private runReachedFinale = false;
   /** Сюжетные флаги ранна (задача 3.1): только Карьера, детерминированно. */
   private storyFlags: StoryFlags = createStoryFlags();
   /** Сколько спонсов оставлено в текущей смене — вход автофлагов главы. */
@@ -413,6 +423,8 @@ export class TrustGameModel {
     this.feedback = null;
     this.unlockedThisRunIds = [];
     this.runAnomalies = 0;
+    this.runShiftsClosed = 0;
+    this.runReachedFinale = false;
     this.storyFlags = createStoryFlags();
     this.daySponsorsKept = 0;
     this.finalePending = false;
@@ -948,6 +960,8 @@ export class TrustGameModel {
     this.finalePending = false;
     this.epilogueShown = true;
     this.phase = "victory";
+    // Профиль (4.1): финал — победа, XP начисляем один раз за ранн.
+    this.awardRunXp(true, choice);
     if (this.score > this.bestScore) {
       this.bestScore = this.score;
       storage.set("bestScore", this.score);
@@ -1156,6 +1170,7 @@ export class TrustGameModel {
       bonusScore,
     };
 
+    this.runShiftsClosed += 1;
     if (this.mode === "career") this.unlockAchievement("first_shift");
     if (this.dayProcessed >= 10 && this.dayCorrect === this.dayProcessed) this.unlockAchievement("perfect_day");
     if (this.dayProcessed >= 10 && this.manualScansThisDay === 0) this.unlockAchievement("scanner_miser");
@@ -1169,6 +1184,7 @@ export class TrustGameModel {
     if (this.mode === "career" || this.mode === "season2") {
       if (this.day >= DAYS.length) {
         this.finalePending = true;
+        this.runReachedFinale = true;
         this.phase = "finale";
         this.onEffect({ type: "dayEnd" });
         this.emit();
@@ -1281,6 +1297,7 @@ export class TrustGameModel {
       }
     }
 
+    this.awardRunXp(victory);
     this.endInfo = {
       victory,
       title,
@@ -1303,6 +1320,39 @@ export class TrustGameModel {
     storage.set("lastRank", rankTitle);
     this.onEffect({ type: victory ? "victory" : "gameover" });
     this.emit();
+  }
+
+  /** Итоговое начисление XP за ранн (4.1): ровно один раз на конец рана. */
+  private awardRunXp(victory: boolean, endingId?: string): void {
+    const result = applyRun(storage, {
+      mode: this.mode,
+      correct: this.correctCount,
+      decisions: this.totalDecisions,
+      shiftsClosed: this.runShiftsClosed,
+      anomalies: this.runAnomalies,
+      reachedFinale: this.runReachedFinale,
+      victory,
+      endingId,
+    });
+    this.profile = result.profile;
+    this.lastRunXp = { xpGained: result.xpGained, promoted: result.promoted, rankTitle: result.rank.title };
+    this.onEffect({ type: "xp", xpGained: result.xpGained, promoted: result.promoted, rankTitle: result.rank.title });
+  }
+
+  /** Текущий профиль для UI (4.1). */
+  get profileStatus(): ProfileStatus {
+    const rank: RankInfo = rankFor(this.profile.xp);
+    return {
+      version: this.profile.version,
+      xp: this.profile.xp,
+      rankTitle: rank.title,
+      level: rank.level,
+      xpToNext: rank.xpToNext,
+      progress: rank.progress,
+      nextTitle: rank.nextTitle,
+      stats: { ...this.profile.stats },
+      seenEndings: [...this.profile.seenEndings],
+    };
   }
 
   private unlockAchievement(id: string): boolean {
@@ -1662,6 +1712,8 @@ export class TrustGameModel {
       coffeeCapacity: this.coffeeCapacity,
       clerk: this.clerkStatus(),
       anomaliesFound: this.runAnomalies,
+      profile: this.profileStatus,
+      lastRunXp: this.lastRunXp ? { ...this.lastRunXp } : null,
       secrets: { ...this.secretsState },
       secretsFound: [...this.foundSecrets],
       ownedUpgrades: [...this.ownedUpgrades],

@@ -303,6 +303,10 @@ export interface GameSnapshot {
   prShieldReady: boolean;
   /** Аномалии, найденные за ранн (задача 2.2). */
   anomaliesFound: number;
+  /** Постоянный профиль сотрудника (задача 4.1): XP, должность, прогресс. */
+  profile: ProfileStatus;
+  /** Итоги последнего ранна для XP-начисления (задача 4.1). */
+  lastRunXp: { xpGained: number; promoted: boolean; rankTitle: string } | null;
   muted: boolean;
   runId: number;
   pausedByBlur: boolean;
@@ -338,6 +342,7 @@ export type GameEffectType =
   | "anomaly"
   | "secret"
   | "directorOverride"
+  | "xp"
   | "ui";
 
 export interface GameEffect {
@@ -348,6 +353,10 @@ export interface GameEffect {
   mood?: ClerkMood;
   /** Для эффекта "secret": какой секрет открыт (2.3). */
   secret?: SecretId;
+  /** Для эффекта "xp": сколько XP начислено и выросла ли должность (4.1). */
+  xpGained?: number;
+  promoted?: boolean;
+  rankTitle?: string;
 }
 
 export const ACTION_LABELS: Record<Decision, string> = {
@@ -372,4 +381,27 @@ export interface SecretState {
   directorMode: boolean;
   /** Ретро-палитра сцены «Стажировка 1999». */
   retro1999: boolean;
+}
+
+/**
+ * Профиль сотрудника (задача 4.1). Держим структуру здесь (а не реэкспортом
+ * из profile.ts), чтобы types.ts оставился только типами.
+ */
+export interface ProfileStatus {
+  version: number;
+  xp: number;
+  rankTitle: string;
+  level: number;
+  xpToNext: number;
+  progress: number;
+  nextTitle: string | null;
+  stats: {
+    correctDecisions: number;
+    decisions: number;
+    shiftsClosed: number;
+    anomaliesFound: number;
+    finaleRuns: number;
+    runsCompleted: number;
+  };
+  seenEndings: string[];
 }

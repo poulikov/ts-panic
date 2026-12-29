@@ -191,6 +191,27 @@ export function TitleScreen({
 
         <SecretBadges found={snap.secretsFound} />
 
+        {/* Профиль сотрудника (4.1): должность + прогресс до следующей. */}
+        <div className="profile-panel" aria-label="Профиль сотрудника">
+          <div className="profile-head">
+            <strong>{snap.profile.rankTitle}</strong>
+            <span>
+              {snap.profile.nextTitle
+                ? `${snap.profile.xp} XP · до «${snap.profile.nextTitle}» ${snap.profile.xpToNext} XP`
+                : `${snap.profile.xp} XP · максимальная должность`}
+            </span>
+          </div>
+          <div className="profile-track" role="progressbar" aria-valuenow={Math.round(snap.profile.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+            <i className="profile-fill" style={{ transform: `scaleX(${Math.max(0, Math.min(1, snap.profile.progress))})` }} />
+          </div>
+          <div className="profile-stats">
+            <span>Ранов: <b>{snap.profile.stats.runsCompleted}</b></span>
+            <span>Точность: <b>{snap.profile.stats.decisions ? Math.round((snap.profile.stats.correctDecisions / snap.profile.stats.decisions) * 100) : 0}%</b></span>
+            <span>Аномалий: <b>{snap.profile.stats.anomaliesFound}</b></span>
+            <span>Финалов видено: <b>{snap.profile.seenEndings.length}/3</b></span>
+          </div>
+        </div>
+
         <div className="title-footer-meta">
           <span>Лучший счёт: <strong>{snap.bestScore.toLocaleString("ru-RU")}</strong></span>
           <span title="Сохраняются в этом браузере. Список — в Кодексе правил.">Награды: <strong>{snap.achievements.length}/{ACHIEVEMENTS.length}</strong></span>
