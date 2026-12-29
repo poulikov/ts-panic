@@ -164,6 +164,29 @@ export interface DayStats {
   bonusScore: number;
 }
 
+/**
+ * «Посмертная» карточка: пост, который в итоге погубил смену. Попадает в EndInfo,
+ * чтобы экран увольнения мог показать её целиком вместе со штампом игрока.
+ */
+export interface FatalCard {
+  templateId: string;
+  ruleId: RuleId;
+  categoryLabel: string;
+  authorName: string;
+  handle: string;
+  initials: string;
+  avatarHue: number;
+  text: string;
+  severe: number;
+  sponsor: boolean;
+  verified: boolean;
+  /** Какой штамп поставил игрок: фатальное решение, верное решение по карточке или пропуск SLA. */
+  playerStamp: Decision | "timeout";
+  /** Что карточка требовала на самом деле. */
+  correctStamp: Decision;
+  fatal: boolean;
+}
+
 export interface EndInfo {
   victory: boolean;
   title: string;
@@ -173,6 +196,10 @@ export interface EndInfo {
   firedCause?: "safety" | "trust" | "revenue";
   sponsorsRemoved: number;
   escalations: number;
+  /** Игровая дата смены — её HR-бот печатает в увольнительном письме. */
+  inGameDate: string;
+  lastCaseFatal: boolean;
+  fatalCard: FatalCard | null;
 }
 
 export interface GameSnapshot {

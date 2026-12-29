@@ -11,6 +11,7 @@ import type {
   Decision,
   EndInfo,
   EventType,
+  FatalCard,
   Feedback,
   GameEffect,
   GameMode,
@@ -140,6 +141,8 @@ export class TrustGameModel {
   upgradeChoices: UpgradeDef[] = [];
   dayStats: DayStats | null = null;
   endInfo: EndInfo | null = null;
+  private lastResolvedCase: CaseInstance | null = null;
+  private lastResolvedStamp: Decision | "timeout" = "timeout";
 
   coffeeLeft = 2;
   coffeeCapacity = 2;
@@ -274,6 +277,8 @@ export class TrustGameModel {
     this.ownedUpgrades = [];
     this.upgradeChoices = [];
     this.endInfo = null;
+    this.lastResolvedCase = null;
+    this.lastResolvedStamp = "timeout";
     this.dayStats = null;
     this.managerChat = [];
     this.feedback = null;
@@ -616,6 +621,9 @@ export class TrustGameModel {
     this.actionCounts[c.action] += 1;
 
     detail += pactNote;
+    // Помним карточку и штамп игрока: HR-бот показывает их в увольнительном письме.
+    this.lastResolvedCase = c;
+    this.lastResolvedStamp = timedOut ? "timeout" : action!;
     this.applyDeltas(deltas);
     this.feedback = {
       id: this.feedbackCounter++,
@@ -779,6 +787,27 @@ export class TrustGameModel {
     this.emit();
   }
 
+  private fatalCard(cause?: keyof Metrics): FatalCard | null {
+    const c = this.lastResolvedCase;
+    if (!c) return null;
+    return {
+      templateId: c.templateId,
+      ruleId: c.ruleId,
+      categoryLabel: c.categoryLabel,
+      authorName: c.authorName,
+      handle: c.handle,
+      initials: c.initials,
+      avatarHue: c.avatarHue,
+      text: c.text,
+      severe: c.severe,
+      sponsor: c.sponsor,
+      verified: c.verified,
+      playerStamp: this.lastResolvedStamp,
+      correctStamp: c.action,
+      fatal: Boolean(cause),
+    };
+  }
+
   private finishRun(victory: boolean, cause?: keyof Metrics): void {
     const accuracy = this.totalDecisions ? Math.round((this.correctCount / this.totalDecisions) * 100) : 0;
     let rankTitle = "Выживший стажёр";
@@ -848,6 +877,9 @@ export class TrustGameModel {
       firedCause: victory ? undefined : (cause ?? "safety"),
       sponsorsRemoved: this.runSponsorsRemoved,
       escalations: this.runEscalations,
+      inGameDate: this.dailyKey,
+      lastCaseFatal: Boolean(cause) && this.lastResolvedCase !== null,
+      fatalCard: this.fatalCard(cause),
     } satisfies EndInfo;
     if (this.score > this.bestScore) {
       this.bestScore = this.score;

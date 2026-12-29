@@ -2973,3 +2973,260 @@ kbd {
   .hr-report { padding: 12px; }
   .hr-report-lines { font-size: 11px; }
 }
+
+/* ── Увольнительное письмо MegaCore (этап 1.2) ─────────────────────────────── */
+.firing-letter {
+  position: relative;
+  margin: 16px 0;
+  padding: 20px 20px 18px;
+  border: 1px solid color-mix(in oklch, var(--c-coral) 40%, var(--ink-700));
+  border-radius: 12px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklch, var(--ink-900) 92%, #fff 4%),
+    color-mix(in oklch, var(--ink-900) 96%, var(--c-coral) 5%)
+  );
+  box-shadow: 0 12px 28px -18px rgb(0 0 0 / 0.7);
+  text-align: left;
+  font-family: var(--font-mono);
+  overflow: hidden;
+}
+
+/* «Водяной знак» бланка MegaCore. */
+.firing-letter-blank {
+  position: absolute;
+  inset: auto -30px -20px auto;
+  width: 220px;
+  height: 220px;
+  rotate: -14deg;
+  border: 6px double color-mix(in oklch, var(--c-coral) 22%, transparent);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.firing-letter-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.firing-letter-org {
+  color: var(--c-mint);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+}
+
+.firing-letter-title {
+  color: var(--text-on-dark);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+
+.firing-letter-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted-on-dark);
+  font-size: 11px;
+}
+
+.firing-letter-employee {
+  margin-top: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed
+    color-mix(in oklch, var(--muted-on-dark) 35%, transparent);
+  color: var(--muted-on-dark);
+  font-size: 11px;
+}
+
+.firing-letter-reason {
+  margin: 10px 0 0;
+  color: var(--text-on-dark);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.firing-letter-reason b {
+  color: var(--c-amber);
+}
+
+.firing-letter-detail {
+  margin: 8px 0 0;
+  color: var(--muted-on-dark);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+/* Посмертная карточка. */
+.firing-letter-card {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid color-mix(in oklch, var(--ink-700) 80%, var(--c-amber) 20%);
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--ink-900) 88%, #000 12%);
+}
+
+.firing-letter-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: var(--c-amber);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.firing-letter-card .post-visual {
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.firing-letter-card-meta {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.firing-letter-avatar {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: #0b0e12;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.firing-letter-card-meta strong {
+  display: block;
+  color: var(--text-on-dark);
+  font-size: 12px;
+}
+
+.firing-letter-card-meta span {
+  color: var(--muted-on-dark);
+  font-size: 10.5px;
+}
+
+.firing-letter-card-text {
+  margin: 8px 0 0;
+  color: var(--text-on-dark);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.firing-letter-stamps {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.firing-stamp {
+  padding: 3px 9px;
+  border: 2px solid currentColor;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.firing-stamp.is-player {
+  color: var(--c-coral);
+  rotate: -2deg;
+}
+
+.firing-stamp.is-correct {
+  color: var(--c-mint);
+  rotate: 1.5deg;
+}
+
+.firing-stamp-arrow {
+  color: var(--muted-on-dark);
+  font-size: 12px;
+}
+
+.firing-letter-card-verdict {
+  margin: 9px 0 0;
+  color: var(--muted-on-dark);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* Подпись + печать. */
+.firing-letter-foot {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.firing-letter-sign {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.firing-sign-label {
+  color: var(--muted-on-dark);
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.firing-sign-name {
+  color: var(--text-on-dark);
+  font-size: 12px;
+  font-style: italic;
+}
+
+.firing-sign-role {
+  color: var(--muted-on-dark);
+  font-size: 10px;
+}
+
+.firing-letter-seal {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 3px double var(--c-coral);
+  border-radius: 8px;
+  color: var(--c-coral);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  rotate: -3deg;
+}
+
+.firing-letter-seal[data-tone="trust"] {
+  border-color: var(--c-amber);
+  color: var(--c-amber);
+}
+
+.firing-letter-seal[data-tone="revenue"] {
+  border-color: var(--c-mint);
+  color: var(--c-mint);
+}
+
+@media (max-width: 480px) {
+  .firing-letter {
+    padding: 14px 13px;
+  }
+  .firing-letter-title {
+    font-size: 13.5px;
+  }
+  .firing-letter-card {
+    padding: 10px;
+  }
+  .firing-letter-foot {
+    gap: 10px;
+  }
+}

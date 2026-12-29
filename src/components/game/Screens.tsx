@@ -6,6 +6,7 @@ import { storage } from "@/game/storage";
 import { IS_STATIC_PAGES } from "@/lib/runtimeMode";
 import { GameIcon } from "./GameIcons";
 import { LeaderboardPanel } from "./LeaderboardPanel";
+import { FiringLetterCard } from "./FiringLetterCard";
 import { PerformanceReport } from "./PerformanceReport";
 import { PostVisual } from "./PostVisual";
 
@@ -546,6 +547,8 @@ export function EndScreen({
           <div className="rank-title-banner">{end.rankTitle}</div>
           <p className="end-reason">{end.reason}</p>
           <blockquote>{end.quote}</blockquote>
+
+          {!end.victory && <FiringLetterCard snap={snap} nickname={nickname} />}
 
           <PerformanceReport snap={snap} nickname={nickname} variant="end" />
 
